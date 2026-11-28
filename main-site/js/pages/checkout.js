@@ -337,6 +337,79 @@ function renderMethods() {
   })));
 }
 
+// HelloMiles (migrations/030): 100 to S$1, other currencies through SGD at
+// the rate the server sent; as many as reach the organisers' cap (or the
+// whole order), rounded down to what the currency writes, as the server
+// works it out (api/_lib/miles-rules.js).
+function currencyDigits(currency) {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+  } catch {
+    return 2;
+  }
+}
+
+function milesOffer(amount) {
+  const miles = checkout.miles;
+  if (!miles || !miles.accepted || pickedMethod === 'onsite' || miles.balance <= 0 || amount <= 0) {
+    return null;
+  }
+  const rate = miles.rates[orderCurrency()];
+  if (!rate) {
+    return { unavailable: true };
+  }
+  const reach = Math.min(amount, miles.maxSgd * rate);
+  const count = Math.max(0, Math.min(miles.balance, Math.ceil((reach / rate) * 100 - 1e-9)));
+  const scale = 10 ** currencyDigits(orderCurrency());
+  const offset = Math.floor(Math.min(reach, (count / 100) * rate) * scale + 1e-9) / scale;
+  if (count <= 0 || offset <= 0) {
+    return null;
+  }
+  return { count, offset };
+}
+
+function formatNumber(value) {
+  return new Intl.NumberFormat(getLocale()).format(value);
+}
+
+let milesOn = true;
+
+// The HelloMiles box, and what they take off (0 when not used).
+function renderMiles(amount) {
+  const step = byId('milesStep');
+  const miles = checkout.miles;
+  if (!miles || !miles.accepted) {
+    step.hidden = true;
+    return null;
+  }
+  step.hidden = false;
+  setText('milesBalance', translate('checkout.miles-balance', { miles: formatNumber(miles.balance), value: formatMoney(miles.balance / 100, 'SGD') }));
+  const offer = milesOffer(amount);
+  let usable = false;
+  if (offer && offer.unavailable !== true) {
+    usable = true;
+  }
+  byId('milesUseRow').hidden = !usable;
+  let note = translate('checkout.miles-note', { max: formatMoney(miles.maxSgd, 'SGD') });
+  if (pickedMethod === 'onsite') {
+    note = translate('checkout.miles-not-onsite');
+  } else if (offer && offer.unavailable) {
+    note = translate('checkout.miles-no-rate');
+  } else if (miles.balance <= 0) {
+    note = translate('checkout.miles-none');
+  }
+  setText('milesNote', note);
+  if (!usable) {
+    return null;
+  }
+  byId('milesUse').checked = milesOn;
+  setText('milesUseText', translate('checkout.miles-use', { miles: formatNumber(offer.count), amount: money(offer.offset) }));
+  if (!milesOn) {
+    return null;
+  }
+  return offer;
+}
+
 // Label and value pairs as a definition list.
 function fillLines(listId, pairs) {
   byId(listId).replaceChildren(...pairs.map(([label, value]) => createElement('div', {}, [
@@ -344,6 +417,8 @@ function fillLines(listId, pairs) {
     createElement('dd', { text: value }),
   ])));
 }
+
+let milesUsed = null;
 
 function renderOrder() {
   const problem = pickProblem();
@@ -377,6 +452,11 @@ function renderOrder() {
     pairs.push([translate('checkout.order-donation'), money(amounts.donation)]);
   }
   pairs.push([translate('checkout.order-total'), tierPriceText(amounts.amount, orderCurrency())]);
+  milesUsed = renderMiles(amounts.amount);
+  if (milesUsed) {
+    pairs.push([translate('checkout.order-miles', { miles: formatNumber(milesUsed.count) }), `-${money(milesUsed.offset)}`]);
+    pairs.push([translate('checkout.order-due'), tierPriceText(Math.max(0, Math.round((amounts.amount - milesUsed.offset) * 100) / 100), orderCurrency())]);
+  }
   pairs.push([translate('checkout.order-method'), translate(`payment.method.${pickedMethod}`)]);
   fillLines('orderLines', pairs);
 
@@ -607,9 +687,15 @@ function renderPayBox() {
   if (payment.amount !== null) {
     pairs.push([translate('checkout.order-total'), tierPriceText(payment.amount, payment.currency)]);
   }
+  // HelloMiles put towards it (migrations/030).
+  if (payment.miles > 0) {
+    pairs.push([translate('checkout.order-miles', { miles: formatNumber(payment.miles) }), `-${formatMoney(payment.milesOffset, payment.currency)}`]);
+  }
   // After an upgrade: what was paid before, and what is left to pay.
   if (payment.credit > 0 && payment.status !== 'paid') {
     pairs.push([translate('checkout.order-paid-before'), `-${formatMoney(payment.credit, payment.currency)}`]);
+  }
+  if ((payment.credit > 0 || payment.miles > 0) && payment.status !== 'paid') {
     pairs.push([translate('checkout.order-due'), tierPriceText(payment.due, payment.currency)]);
   }
   pairs.push([translate('checkout.order-method'), translate(`payment.method.${payment.method}`)]);
@@ -696,6 +782,9 @@ async function reserve() {
   if (sellsTiers()) {
     payment.items = pickedTickets().map(({ ticket, quantity }) => ({ tier: ticket.index, tierName: ticket.name, quantity }));
   }
+  if (milesUsed) {
+    payment.miles = milesUsed.count;
+  }
   const body = { slug, going: true, meals: [], payment };
   if (checkout.takesVolunteers) {
     body.volunteer = byId('volunteerPick').checked;
@@ -765,6 +854,11 @@ byId('ticketList').addEventListener('change', (changed) => {
   // The questions follow the tiers picked.
   renderRegistration();
   renderMethods();
+  renderOrder();
+});
+
+byId('milesUse').addEventListener('change', () => {
+  milesOn = byId('milesUse').checked;
   renderOrder();
 });
 

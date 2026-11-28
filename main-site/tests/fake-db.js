@@ -40,12 +40,15 @@ const DEFAULTS = {
     cover_source_image_id: null, cover_crop: null,
     id_check_providers: [], id_check_door: false, self_checkin_on: false,
     entry_qr_mode: 'off', entry_qr_audience: 'all', entry_qr_show: 'always', entry_qr_hours: null,
+    miles_offset_on: false, miles_offset_max: 10, miles_checkin: 100,
+    self_checkin_methods: ['qr'], checkin_lat: null, checkin_lng: null, checkin_radius: 100,
   }),
   gftvevents_attendees: () => ({
     meals: [], reminders_sent: [], volunteer: false, fursuiter: false, lepak: false, contact: {}, registration: {}, payment_credit: null,
     payment_method: null, payment_status: 'none', payment_tier: null, payment_items: null, payment_amount: null, payment_currency: null,
     payment_reference: null, payment_proof_path: null, payment_submitted_at: null, paid_at: null, paid_by: null, organisers_told_at: null,
     checked_in_at: null, checked_in_by: null, checked_in_how: null, id_door_checked_at: null, id_door_checked_by: null,
+    payment_miles: null, payment_miles_offset: null,
   }),
   gftvevents_volunteers: () => ({ confirmed_by: null }),
   gftvevents_event_editors: () => ({ added_by: null, created_at: now() }),
@@ -74,6 +77,9 @@ const PRIMARY = {
   gftvevents_volunteers: ['event_id', 'user_id'],
   gftvevents_rsvp_counters: 'event_id',
   gftvevents_event_editors: ['event_id', 'account_id'],
+  // migrations/030: one row per account per thing that earned or spent HelloMiles.
+  gftvevents_miles: ['account_id', 'source'],
+  gftvevents_fx_rates: 'base',
 };
 const UNIQUE = {
   gftvevents_accounts: ['username', 'email', 'staff_user_id'],
@@ -128,6 +134,8 @@ const FKS = {
   gftvhello_backup_codes: [{ column: 'user_id', parent: 'gftvhello_users', onDelete: 'cascade' }],
   // migrations/003
   gftvevents_password_resets: [toAccount('account_id'), toAccount('created_by', 'set null')],
+  // migrations/030: the HelloMiles ledger.
+  gftvevents_miles: [toAccount('account_id'), { column: 'event_id', parent: 'gftvevents_events', onDelete: 'set null' }],
   // migrations/027
   gftvevents_id_checks: [toAccount('account_id')],
   gftvevents_helloid_checks: [toAccount('account_id'), toAccount('reviewed_by', 'set null')],
@@ -214,6 +222,9 @@ export function createFakeDb({ withoutLocale = false } = {}) {
   }
 
   function violates(name, row, ignore) {
+    // A primary key of several columns (one id column is always unique).
+    const pk = PRIMARY[name];
+    if (Array.isArray(pk) && table(name).some((r) => r !== ignore && pk.every((c) => r[c] === row[c]))) return true;
     for (const col of UNIQUE[name] || []) {
       if (row[col] === undefined || row[col] === null) continue;
       if (table(name).some((r) => r !== ignore && r[col] === row[col])) return true;
@@ -393,6 +404,18 @@ export function createFakeDb({ withoutLocale = false } = {}) {
   }
 
   const rpcs = {
+    // migrations/030: spends HelloMiles on one event's ticket, once.
+    gftvevents_miles_redeem({ p_account_id, p_event_id, p_miles }) {
+      if (!Number.isInteger(p_miles) || p_miles <= 0) return 'not_enough';
+      if (!table('gftvevents_accounts').some((r) => r.id === p_account_id)) return 'not_enough';
+      const ledger = table('gftvevents_miles');
+      const source = `redeem:${p_event_id}`;
+      if (ledger.some((r) => r.account_id === p_account_id && r.source === source)) return 'already';
+      const balance = ledger.filter((r) => r.account_id === p_account_id).reduce((sum, r) => sum + r.amount, 0);
+      if (balance < p_miles) return 'not_enough';
+      ledger.push({ account_id: p_account_id, source, amount: -p_miles, event_id: p_event_id, basis: null, created_at: now() });
+      return 'ok';
+    },
     gftvevents_rate_hit({ p_bucket, p_window_seconds }) {
       const t = table('gftvevents_rate_limits');
       let row = t.find((r) => r.bucket === p_bucket);

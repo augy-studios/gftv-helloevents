@@ -583,6 +583,52 @@ the functions with the service role key. No Supabase Auth, no request signing.
   `en.js` the source of truth; `tests/bot-text.test.js` checks every language has the same keys
   and placeholders.
 
+- **HelloMiles** (migrations/030, `api/_lib/miles.js`, `api/_lib/miles-rules.js`,
+  `api/_lib/fx.js`). HelloEvents' own points. They never expire. One is worth S$0.01 when spent
+  (100 = S$1, the same anchor as KrisShop's 100 KrisFlyer miles to S$1), and everything is pegged
+  to SGD: an amount in another currency is converted at the day's rate from the uwuCurrency API
+  (`api.currency.uwuapps.org/v2/rates?base=SGD`, augy-studios/currency-converter), kept in memory
+  and in `gftvevents_fx_rates` for 6 hours and used for up to 14 days when the API is down. Each
+  row of the ledger, `gftvevents_miles`, is one thing earned or spent, keyed by account and source,
+  which is what makes "once" hold:
+  - **2FA**: 100 for each of an authenticator app, a passkey, a linked Telegram chat and a
+    confirmed email, once per account, ever (Telegram and email once 2FA is on, as only then are
+    they a second step). Removing a method keeps them; adding it again earns nothing more.
+  - **ID check**: 500, once, for passing HelloID, Didit or Veriff.
+  - **Spending**: 1 for every whole S$1 actually paid for a ticket (not the HelloMiles part), once
+    an editor ticks Paid; taken back if Paid is unticked or the RSVP goes.
+  - **Checking in at a free event**: what the edit form's **HelloMiles** tab sets (0 to 1,000, 100
+    unless changed), however they are checked in; taken back if the check-in is undone.
+  - Methods and checks from before HelloMiles, and tickets already marked Paid, are added the next
+    time the person's account page or a checkout opens (`syncMiles`); the migration adds the 2FA
+    and ID check rows it can work out in SQL.
+  The **HelloMiles** tab also lets the organisers take them on tickets (off by default) up to a cap
+  in SGD per ticket (S$10 unless changed). At checkout, for a ticket paid by link or QR code (never
+  on the day), "Use N HelloMiles for X off" is ticked, and as many as reach the cap or the whole
+  order are spent at once under a lock (`gftvevents_miles_redeem`); a ticket they cover whole is
+  paid at once. They come back if the RSVP goes (taken back, removed by an editor, the event
+  deleted) or the ticket is switched to paying on the day. Editors see the HelloMiles and what they
+  took off on the attendee list and in the CSV; the person sees their balance and history on the
+  account page's **HelloMiles** tab (`js/account-miles.js`, `api/me/miles.js`).
+- **More ways to check yourself in** (migrations/030), on the check-in page's Self check-in tab,
+  beside the changing QR code, after uwuHere's:
+  - **Same wifi** (`js/wifi-checkin.js`, PeerJS 1.5.4 vendored in `js/vendor/peerjs.min.js`, MIT).
+    The check-in page waits on the PeerJS broker (`0.peerjs.com`, allowed in the CSP) under a name
+    made from the event id with the site's key (`api/_lib/checkin.js wifiPeerId`), and keeps the
+    screen awake. "I'm on the venue's wifi" on the pass connects the phone straight to it over a
+    WebRTC data channel and sends the person's own check-in code, which the page checks in as a
+    scan (`how: 'wifi'`, offline too). Both ends are made with **no ICE servers at all**, no STUN
+    and no TURN, so only local addresses are offered and only devices on the same network (or one's
+    hotspot) can connect; the page also refuses a channel whose path is not local. Guest wifi that
+    keeps devices apart blocks it. The broker sees peer names and addresses, never the code.
+    Bluetooth and "nearby devices" are not possible from a browser (no Web Bluetooth on iPhones,
+    and no browser can advertise); they wait for a HelloEvents app.
+  - **Location**: the organiser sets the spot with their phone ("Set the spot to where I am now")
+    and a radius (25 to 1,000 m, 100 unless changed). "Use my location" on the pass sends the
+    phone's position once; `api/events/checkin.js` accepts it within the radius plus up to 100 m
+    of the phone's own accuracy. Only the distance is worked out: the position is never stored or
+    logged. The Permissions-Policy allows geolocation for this site only.
+
 ## Setup, in order
 
 The Telegram bot (made with @BotFather) and Cloudflare Turnstile have their own step-by-step guide,
@@ -633,7 +679,10 @@ The Telegram bot (made with @BotFather) and Cloudflare Turnstile have their own 
    `029_account_locale.sql` adds the account's language for the bot, notices and emails. It can
    run before or after the deploy: until it has, everything works in English, the function logs
    ask for it once, and the column is looked for again every five minutes
-   (`api/_lib/locale-column.js`).
+   (`api/_lib/locale-column.js`). Run `030_hellomiles_checkin_methods.sql` before deploying
+   HelloMiles and the new self check-in ways: the event pages, RSVPs, checkout, payments, the edit
+   form and the check-in page read its columns and tables, and it adds the HelloMiles that 2FA
+   methods and ID checks people already have earn.
    A migration is never edited after it has run; changes go in a new numbered file. 002 also
    creates the `gftvevents_covers` Storage bucket.
 2. **Environment variables.** In Vercel, set every name in `.env.example` (Production, and Preview

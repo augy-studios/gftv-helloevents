@@ -186,6 +186,10 @@ export function attendeePaymentText(attendee) {
   if (payment.credit > 0) {
     parts.push(translate('manage.payment-credit', { amount: formatMoney(payment.credit, payment.currency) }));
   }
+  // HelloMiles put towards it (migrations/030): that much less to receive.
+  if (payment.miles > 0) {
+    parts.push(translate('manage.payment-miles', { miles: payment.miles, amount: formatMoney(payment.milesOffset, payment.currency) }));
+  }
   parts.push(translate(`payment.method.${payment.method}`));
   if (payment.method !== 'onsite') {
     parts.push(translate(`manage.payment-status.${payment.status}`));

@@ -905,6 +905,7 @@ function render() {
   byId('factWhen').textContent = whenText(event.when);
   renderWhere();
   byId('factPrice').textContent = [priceText(event.price), event.price.note, paymentMethodsText(event.payment.methods)].filter(Boolean).join('. ');
+  renderMilesFact();
   renderTiers();
   let goingText;
   if (event.capacity) {
@@ -941,6 +942,21 @@ function drawTimetable(force = false) {
   }
   timetableDrawn = key;
   renderTimetable(timetable, event.when.timezone);
+}
+
+// HelloMiles (migrations/030): up to how much of a ticket they pay, or what
+// checking in at a free event earns.
+function renderMilesFact() {
+  const miles = event.miles;
+  const parts = [];
+  if (miles && miles.accepted) {
+    parts.push(translate('event.miles-accepted', { max: formatMoney(miles.maxSgd, 'SGD') }));
+  }
+  if (miles && miles.checkin > 0) {
+    parts.push(translate('event.miles-checkin', { miles: new Intl.NumberFormat(getLocale()).format(miles.checkin) }));
+  }
+  byId('factMilesRow').hidden = parts.length === 0;
+  byId('factMiles').textContent = parts.join(' ');
 }
 
 async function load() {

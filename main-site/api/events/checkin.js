@@ -1,4 +1,5 @@
-// POST /api/events/checkin { slug, code }  -> { checkedInAt, already }
+// POST /api/events/checkin { slug, code }                              -> { checkedInAt, already, miles }
+//      /api/events/checkin { slug, position: { lat, lng, accuracy } }  (migrations/030)
 //
 // Self check-in (migrations/027): someone going scans the QR code the
 // organisers show while self check-in is on (the "beacon",
@@ -8,13 +9,26 @@
 // has to still be on, and the person has to be going. Checking in again
 // answers already: true. Refused with self_checkin_off, checkin_code_invalid
 // (an old or another event's code) or not_going.
+//
+// By location (migrations/030): while the organisers have that way on and a
+// spot set, the phone's position (read once, in the browser) has to be
+// within the radius of it, plus up to 100 m of the phone's own stated
+// accuracy. Only the distance is worked out; the position is never kept or
+// logged. Refused with self_checkin_method_off, location_not_set,
+// location_invalid or location_too_far (with distance, in metres).
+// The QR code needs 'qr' among the ways, too.
+//
+// At a free event, being checked in earns its HelloMiles (miles: how many,
+// 0 for none; miles.js awardCheckin). Same wifi checks in through the
+// organisers' page (api/manage/checkin.js), not here.
 
 import { route, guard, readJson, ok, fail } from '../_lib/http.js';
 import { database, TABLES } from '../_lib/supabase.js';
 import { limited, audit } from '../_lib/guards.js';
 import { requireUser } from '../_lib/session.js';
 import { releasedEventBySlug, attendance } from '../_lib/events.js';
-import { beaconCodeValid } from '../_lib/checkin.js';
+import { beaconCodeValid, locationCheck, selfCheckinMethods } from '../_lib/checkin.js';
+import { awardCheckin, checkinMilesOf } from '../_lib/miles.js';
 
 export default route('events/checkin', async (request, response) => {
   if (guard(request, response, ['POST'])) {
@@ -42,20 +56,40 @@ export default route('events/checkin', async (request, response) => {
   if (event.self_checkin_on !== true || event.status === 'cancelled') {
     return fail(response, 409, 'self_checkin_off');
   }
-  if (!beaconCodeValid(event.id, body.code)) {
-    return fail(response, 400, 'checkin_code_invalid');
+  const methods = selfCheckinMethods(event);
+  let how = 'self';
+  if (body.position !== undefined) {
+    if (!methods.includes('location')) {
+      return fail(response, 409, 'self_checkin_method_off');
+    }
+    const check = locationCheck(event, body.position);
+    if (!check.ok) {
+      const extra = {};
+      if (check.distance !== undefined) {
+        extra.distance = check.distance;
+      }
+      return fail(response, 400, check.error, extra);
+    }
+    how = 'location';
+  } else {
+    if (!methods.includes('qr')) {
+      return fail(response, 409, 'self_checkin_method_off');
+    }
+    if (!beaconCodeValid(event.id, body.code)) {
+      return fail(response, 400, 'checkin_code_invalid');
+    }
   }
   const mine = await attendance(event.id, session.user.id);
   if (!mine.going) {
     return fail(response, 409, 'not_going');
   }
   if (mine.checkedInAt) {
-    return ok(response, { checkedInAt: mine.checkedInAt, already: true });
+    return ok(response, { checkedInAt: mine.checkedInAt, already: true, miles: 0 });
   }
   const now = new Date().toISOString();
   const { data, error } = await database()
     .from(TABLES.attendees)
-    .update({ checked_in_at: now, checked_in_by: null, checked_in_how: 'self' })
+    .update({ checked_in_at: now, checked_in_by: null, checked_in_how: how })
     .eq('event_id', event.id)
     .eq('user_id', session.user.id)
     .is('checked_in_at', null)
@@ -65,8 +99,13 @@ export default route('events/checkin', async (request, response) => {
   }
   if (!Array.isArray(data) || data.length === 0) {
     const again = await attendance(event.id, session.user.id);
-    return ok(response, { checkedInAt: again.checkedInAt, already: true });
+    return ok(response, { checkedInAt: again.checkedInAt, already: true, miles: 0 });
   }
-  await audit(request, { action: 'checkin.self', actorId: session.user.id, eventId: event.id, details: { rsvpNumber: mine.rsvpNumber } });
-  return ok(response, { checkedInAt: now, already: false });
+  await awardCheckin(event, session.user.id);
+  let miles = 0;
+  if (event.price_type === 'free') {
+    miles = checkinMilesOf(event);
+  }
+  await audit(request, { action: 'checkin.self', actorId: session.user.id, eventId: event.id, details: { rsvpNumber: mine.rsvpNumber, how } });
+  return ok(response, { checkedInAt: now, already: false, miles });
 });

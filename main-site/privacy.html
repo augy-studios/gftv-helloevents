@@ -33,7 +33,7 @@
         </a>
 
         <h1>Privacy</h1>
-        <p class="legal-date">Last updated 27 November 2026</p>
+        <p class="legal-date">Last updated 28 November 2026</p>
 
         <p>GFTV HelloEvents is run by Global Furry Television (GFTV). This page says what it keeps
             about you, who sees it, where it goes, and how to delete it. It covers the website at
@@ -123,6 +123,11 @@
             day). We never see your card or bank details. Photos and payment screenshots are kept
             private, and deleted when they are replaced, when your RSVP goes, or with the event or
             your account.</p>
+        <p><strong>HelloMiles</strong> are HelloEvents' points. We keep a list of what earned or used
+            yours (each 2FA method, an ID check, each ticket paid, each check-in at a free event, and
+            each ticket you used them on) with the event and the date, and the balance is worked out
+            from it. They never expire; the list goes with your account. Organisers see only the
+            HelloMiles used on a ticket for their event.</p>
 
         <h2 id="organisers">4. What organisers see</h2>
         <p>An event's organisers (GFTV staff, and anyone an admin makes an editor of that event)
@@ -175,6 +180,13 @@
             whom, and how. If the event checks ID at the door, we also keep that an organiser
             checked it, and when. With self check-in, you scan a QR code the organisers show, which
             checks you in from your own phone.</p>
+        <p>Some events also let you check yourself in in two more ways. <strong>Same wifi</strong>:
+            your phone connects straight to the organisers' device on the venue's network and sends
+            your check-in code; the PeerJS service only introduces the two devices, and sees their
+            IP addresses but not the code. <strong>Location</strong>: only when you tap "Use my
+            location", your browser asks you, then sends your position once; we work out how far
+            you are from the organisers' check-in spot and keep only that you checked in this way,
+            never where you were. The organisers set the spot from their own phone.</p>
         <p>So check-in works without a connection, the organisers' check-in page keeps the attendee
             list on their device until a day after the event: names, usernames, RSVP IDs, payment
             status and, if the event checks ID, legal names and dates of birth. They can clear it
@@ -221,8 +233,9 @@
         <h2 id="android">10. The Android app</h2>
         <p>The Android app opens this website, so everything on this page applies to it in the
             same way. It asks for the camera only when you use HelloID or scan QR codes at
-            check-in, and for notifications only if you turn them on. It doesn't use your
-            location, contacts, microphone or advertising ID.</p>
+            check-in, for your location only when you tap "Use my location" to check in (as on the
+            website, section 6), and for notifications only if you turn them on. It doesn't use your
+            contacts, microphone or advertising ID.</p>
 
         <h2 id="providers">11. Who else handles your data</h2>
         <p>These companies run parts of GFTV HelloEvents for us. They handle your data only to
@@ -252,6 +265,11 @@
                         <td data-label="Who"><a href="https://upstash.com/trust/privacy.pdf">Upstash</a></td>
                         <td data-label="What for">Keeps browser notification addresses</td>
                         <td data-label="What it handles">Notification addresses (section 7)</td>
+                    </tr>
+                    <tr>
+                        <td data-label="Who"><a href="https://peerjs.com/">PeerJS</a></td>
+                        <td data-label="What for">Introduces your phone to the organisers' device for same-wifi check-in</td>
+                        <td data-label="What it handles">Both devices' IP addresses and a random name for each, for that moment (section 6)</td>
                     </tr>
                     <tr>
                         <td data-label="Who"><a href="https://telegram.org/privacy">Telegram</a></td>

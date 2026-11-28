@@ -16,7 +16,7 @@
 // event's link-preview tags, api/events/page.js; only apps reading the link
 // need those, and they have no service worker.)
 
-const VERSION = '2026-11-28.7';
+const VERSION = '2026-11-28.8';
 const PREFIX = 'gftv-helloevents-';
 const CACHE = PREFIX + VERSION;
 
@@ -124,6 +124,11 @@ const PRECACHE = [
   '/js/manage-idcheck.js',
   '/js/manage-entry.js',
   '/js/manage-idreviews.js',
+  // HelloMiles and the same-wifi check-in (migrations/030). PeerJS
+  // (js/vendor/peerjs.min.js) is left out like jsQR: only those checking in
+  // over wifi need it, and it is kept the first time it loads.
+  '/js/account-miles.js',
+  '/js/wifi-checkin.js',
 ];
 
 // The pages that are part of the shell, by their clean path.

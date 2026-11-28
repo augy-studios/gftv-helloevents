@@ -22,7 +22,7 @@
 // cover is cut from a gallery picture ("Use as cover"), in the crop dialog.
 
 import { session } from '../app.js';
-import { t as translate, onChange } from '../../assets/i18n/i18n.js';
+import { t as translate, onChange, getLocale } from '../../assets/i18n/i18n.js';
 import { api, post } from '../api.js';
 import { createElement, withBusy, errorText, openModal, closeModal, formatDate } from '../ui.js';
 import { iconNode } from '../icons.js';
@@ -73,8 +73,10 @@ const TEXT_FIELDS = [
   'lepakLabel', 'lepakLimit',
   // Entry QR codes (migrations/027, js/manage-entry.js).
   'entryQrMode', 'entryQrAudience', 'entryQrShow', 'entryQrHours',
+  // The HelloMiles tab (migrations/030).
+  'milesOffsetMax', 'milesCheckin',
 ];
-const CHECK_FIELDS = ['datesHidden', 'addressAttendeesOnly', 'isOnline', 'priceHidden', 'tiersEnabled', 'rsvpOpen', 'fursuitersAsked', 'volunteersWanted', 'volunteerDiscountEnabled', 'crossBorder', 'lepakEnabled', 'idCheckDoor'];
+const CHECK_FIELDS = ['datesHidden', 'addressAttendeesOnly', 'isOnline', 'priceHidden', 'tiersEnabled', 'rsvpOpen', 'fursuitersAsked', 'volunteersWanted', 'volunteerDiscountEnabled', 'crossBorder', 'lepakEnabled', 'idCheckDoor', 'milesOffsetOn'];
 
 // A new event starts in the browser's own time zone, or Singapore's when the
 // browser names none.
@@ -105,6 +107,9 @@ const BLANK = {
   entryQrMode: 'off',
   entryQrAudience: 'all',
   entryQrShow: 'always',
+  milesOffsetOn: false,
+  milesOffsetMax: '10',
+  milesCheckin: '100',
 };
 
 let currentUser = null;
@@ -559,6 +564,27 @@ function fillVolunteerSources(selected) {
   byId('volunteerSourcesNone').hidden = conventions.length > 0;
 }
 
+// The HelloMiles tab (migrations/030): paying with them is for a paid
+// event's tickets, and checking in earns them at a free one.
+function syncMiles(paid) {
+  const free = byId('f-priceType').value === 'free';
+  byId('milesOffsetFreeNote').hidden = paid;
+  byId('milesOffsetFields').hidden = !paid;
+  byId('milesOffsetMaxField').hidden = !byId('f-milesOffsetOn').checked;
+  const max = Number(byId('f-milesOffsetMax').value);
+  let hint = '';
+  if (Number.isFinite(max) && max > 0) {
+    hint = translate('manage.miles-offset-max-hint', { miles: formatNumber(Math.round(max * 100)) });
+  }
+  byId('milesOffsetMaxHint').textContent = hint;
+  byId('milesCheckinPaidNote').hidden = free;
+  byId('milesCheckinField').hidden = !free;
+}
+
+function formatNumber(value) {
+  return new Intl.NumberFormat(getLocale()).format(value);
+}
+
 // Fields that only mean something with another one switched on. Tiers are
 // for a paid event, and while they are on the price range comes from them.
 function syncDependent() {
@@ -587,6 +613,7 @@ function syncDependent() {
     }
   }
   syncRegistration();
+  syncMiles(paid);
   byId('f-onlineUrl').disabled = !byId('f-isOnline').checked;
   // The editor's own words for the link button, only for "My own words".
   byId('externalUrlCustomField').hidden = byId('f-externalUrlLabel').value !== 'custom';
@@ -695,7 +722,7 @@ function savesOnChange(element) {
 const DRAFT_CARDS = '.tier-edit-card, .room-row, .timetable-item-card';
 
 form.addEventListener('change', (event) => {
-  if (['f-priceType', 'f-isOnline', 'f-tiersEnabled', 'f-kind', 'f-volunteerDiscountEnabled', 'f-volunteerDiscountType', 'f-timetableView', 'f-externalUrlLabel', 'f-lepakEnabled', 'f-status'].includes(event.target.id)
+  if (['f-priceType', 'f-isOnline', 'f-tiersEnabled', 'f-kind', 'f-volunteerDiscountEnabled', 'f-volunteerDiscountType', 'f-timetableView', 'f-externalUrlLabel', 'f-lepakEnabled', 'f-status', 'f-milesOffsetOn', 'f-milesOffsetMax'].includes(event.target.id)
     || event.target.hasAttribute('data-payment-method')) {
     syncDependent();
   }
@@ -1460,6 +1487,18 @@ function paymentColumns() {
     [translate('manage.csv.credit'), cellOf((payment) => {
       if (payment.credit > 0) {
         return payment.credit;
+      }
+      return null;
+    })],
+    [translate('manage.csv.miles'), cellOf((payment) => {
+      if (payment.miles > 0) {
+        return payment.miles;
+      }
+      return null;
+    })],
+    [translate('manage.csv.miles-offset'), cellOf((payment) => {
+      if (payment.miles > 0) {
+        return payment.milesOffset;
       }
       return null;
     })],

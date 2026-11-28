@@ -117,6 +117,18 @@
                     <div class="choice-list" id="methodList" role="radiogroup" aria-label="How you will pay" data-i18n-attr="aria-label:checkout.method-title"></div>
                 </fieldset>
 
+                <!-- HelloMiles (migrations/030): part of the ticket paid with them,
+                     when the event takes them. -->
+                <fieldset class="checkout-step" id="milesStep" hidden>
+                    <legend data-i18n="checkout.miles-title">HelloMiles</legend>
+                    <p class="small muted" id="milesBalance"></p>
+                    <label class="check" id="milesUseRow">
+                        <input type="checkbox" id="milesUse">
+                        <span id="milesUseText"></span>
+                    </label>
+                    <p class="field-hint" id="milesNote"></p>
+                </fieldset>
+
                 <p class="callout warn small" id="pickProblem" role="status" hidden></p>
                 <section class="order-summary" id="orderSummary" aria-labelledby="orderTitle">
                     <h2 class="section-label" id="orderTitle" data-i18n="checkout.order-title">Your order</h2>

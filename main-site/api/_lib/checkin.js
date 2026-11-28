@@ -99,3 +99,67 @@ export function beaconCodeValid(eventId, text, now = Date.now()) {
   }
   return safeEqual(match[2], beaconSignature(eventId, window));
 }
+
+// Self check-in's ways (migrations/030): 'qr' (the beacon above), 'wifi' and
+// 'location', in that order.
+export const SELF_CHECKIN_METHODS = Object.freeze(['qr', 'wifi', 'location']);
+
+export function selfCheckinMethods(row) {
+  if (!row || !Array.isArray(row.self_checkin_methods)) {
+    return ['qr'];
+  }
+  return SELF_CHECKIN_METHODS.filter((method) => row.self_checkin_methods.includes(method));
+}
+
+// Same wifi: the name the organisers' check-in page takes on the PeerJS
+// broker, which attendees' phones connect to (js/wifi-checkin.js). Made from
+// the event id with the site's key, so only people going and the organisers
+// learn it, and nobody can guess it to take it first.
+export function wifiPeerId(eventId) {
+  return `ghe-${keyedHash('checkin-wifi', String(eventId)).slice(0, 24).replace(/[^A-Za-z0-9]/g, 'x')}`;
+}
+
+// Location: the distance in metres between two points (haversine).
+export function distanceMetres(from, to) {
+  const radians = (degrees) => (degrees * Math.PI) / 180;
+  const earth = 6371000;
+  const dLat = radians(to.lat - from.lat);
+  const dLng = radians(to.lng - from.lng);
+  const half = Math.sin(dLat / 2) ** 2 + Math.cos(radians(from.lat)) * Math.cos(radians(to.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * earth * Math.asin(Math.min(1, Math.sqrt(half)));
+}
+
+// How much of a phone's own stated accuracy is allowed on top of the
+// radius: a phone indoors is often 20 to 60 metres out.
+export const LOCATION_SLACK_MAX = 100;
+
+// Whether a position is within the event's check-in spot: { ok: true,
+// distance } or { ok: false, error } (location_not_set, location_invalid,
+// location_too_far with the distance).
+export function locationCheck(row, position) {
+  if (typeof row.checkin_lat !== 'number' || typeof row.checkin_lng !== 'number') {
+    return { ok: false, error: 'location_not_set' };
+  }
+  if (!position || typeof position !== 'object') {
+    return { ok: false, error: 'location_invalid' };
+  }
+  const lat = Number(position.lat);
+  const lng = Number(position.lng);
+  const accuracy = Number(position.accuracy);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return { ok: false, error: 'location_invalid' };
+  }
+  let slack = 0;
+  if (Number.isFinite(accuracy) && accuracy > 0) {
+    slack = Math.min(accuracy, LOCATION_SLACK_MAX);
+  }
+  let radius = Number(row.checkin_radius);
+  if (!Number.isFinite(radius) || radius <= 0) {
+    radius = 100;
+  }
+  const distance = Math.round(distanceMetres({ lat: row.checkin_lat, lng: row.checkin_lng }, { lat, lng }));
+  if (distance > radius + slack) {
+    return { ok: false, error: 'location_too_far', distance };
+  }
+  return { ok: true, distance };
+}

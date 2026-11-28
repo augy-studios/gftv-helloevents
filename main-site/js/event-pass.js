@@ -7,6 +7,13 @@
 // Self check-in: the organisers' beacon QR code opens the event page with
 // ?checkin=<code>; checkInFromBeacon sends it (api/events/checkin.js), or
 // says to show the pass to an organiser when there is no connection.
+//
+// Two more ways (migrations/030), as buttons on the pass while the
+// organisers have them on (event.viewer.selfCheckin): same wifi, connecting
+// straight to the organisers' check-in page (js/wifi-checkin.js) and sending
+// this person's check-in code; and location, read once and sent for the
+// server to measure against the organisers' spot. Being checked in at a free
+// event earns its HelloMiles, and the notice says how many.
 
 import { t as translate } from '../assets/i18n/i18n.js';
 import { post } from './api.js';
@@ -14,6 +21,7 @@ import { createElement, errorText, formatDate } from './ui.js';
 import { numberChip } from './cards.js';
 import { iconNode } from './icons.js';
 import { qrSvg } from './qr.js';
+import { checkInOverWifi, wifiSupported } from './wifi-checkin.js';
 
 const byId = (id) => document.getElementById(id);
 const KEY_PREFIX = 'ghe.pass.';
@@ -85,6 +93,112 @@ function entryCard(entry) {
   return createElement('div', { class: 'pass-card' }, children);
 }
 
+function milesNote(miles) {
+  if (miles > 0) {
+    return ` ${translate('pass.miles-earned', { miles: new Intl.NumberFormat().format(miles) })}`;
+  }
+  return '';
+}
+
+// Checked in by one of the buttons: the pass is drawn again without them.
+function selfDone(event, checkedInAt, text) {
+  event.viewer.checkedInAt = checkedInAt;
+  event.viewer.selfCheckin = null;
+  notice('ok', text);
+  renderPass(event);
+  byId('checkinNotice').scrollIntoView({ block: 'center' });
+}
+
+async function wifiCheckIn(event, button) {
+  button.disabled = true;
+  notice('info', translate('pass.wifi-trying'));
+  try {
+    const reply = await checkInOverWifi(event.viewer.selfCheckin.wifiPeer, event.viewer.checkinCode);
+    if (!reply.ok) {
+      notice('warn', translate(`error.${reply.error}`));
+      return;
+    }
+    let text = translate('pass.self-done');
+    if (reply.already) {
+      text = translate('pass.already-in');
+    }
+    // The organisers' page sends it to the server; the HelloMiles follow.
+    let earned = '';
+    if (!reply.already && event.miles && event.miles.checkin > 0) {
+      earned = milesNote(event.miles.checkin);
+    }
+    selfDone(event, new Date().toISOString(), `${text}${earned}`);
+  } catch (error) {
+    notice('warn', translate(`error.${error.code}`));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function currentPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(Object.assign(new Error('location'), { code: 'location_unsupported' }));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude, accuracy: position.coords.accuracy }),
+      () => reject(Object.assign(new Error('location'), { code: 'location_denied' })),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+    );
+  });
+}
+
+async function locationCheckIn(event, button) {
+  button.disabled = true;
+  notice('info', translate('pass.location-trying'));
+  try {
+    const position = await currentPosition();
+    const data = await post('/api/events/checkin', { slug: event.slug, position });
+    let text = translate('pass.self-done');
+    if (data.already) {
+      text = translate('pass.checked-in', { time: formatDate(data.checkedInAt) });
+    }
+    selfDone(event, data.checkedInAt, `${text}${milesNote(data.miles)}`);
+  } catch (error) {
+    if (error.code === 'location_too_far' && error.detail && Number.isFinite(error.detail.distance)) {
+      notice('warn', translate('error.location_too_far_by', { distance: new Intl.NumberFormat().format(error.detail.distance) }));
+      return;
+    }
+    let text = errorText(error);
+    if (error.code === 'location_denied' || error.code === 'location_unsupported') {
+      text = translate(`error.${error.code}`);
+    }
+    notice('warn', text);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// The buttons for the ways the organisers have on, beyond the QR code.
+function selfCheckinCard(event) {
+  const ways = event.viewer.selfCheckin;
+  const buttons = [];
+  if (ways.methods.includes('wifi') && ways.wifiPeer && wifiSupported()) {
+    const button = createElement('button', { class: 'btn', type: 'button' }, [iconNode('wifi'), createElement('span', { text: translate('pass.wifi-button') })]);
+    button.addEventListener('click', () => wifiCheckIn(event, button));
+    buttons.push(button);
+  }
+  if (ways.methods.includes('location')) {
+    const button = createElement('button', { class: 'btn', type: 'button' }, [iconNode('map'), createElement('span', { text: translate('pass.location-button') })]);
+    button.addEventListener('click', () => locationCheckIn(event, button));
+    buttons.push(button);
+  }
+  if (buttons.length === 0) {
+    return null;
+  }
+  return createElement('div', { class: 'pass-card' }, [
+    createElement('h3', { class: 'section-label', text: translate('pass.self-title') }),
+    createElement('p', { class: 'muted small', text: translate('pass.self-hint') }),
+    createElement('div', { class: 'self-checkin-ways' }, buttons),
+  ]);
+}
+
 function cardsFor(pass) {
   const cards = [];
   if (pass.checkinCode) {
@@ -123,7 +237,14 @@ export async function renderPass(event) {
     }
   }
   storePass(event.slug, pass);
-  byId('passCards').replaceChildren(...cardsFor(pass));
+  const cards = cardsFor(pass);
+  if (viewer.selfCheckin && !viewer.checkedInAt) {
+    const self = selfCheckinCard(event);
+    if (self) {
+      cards.push(self);
+    }
+  }
+  byId('passCards').replaceChildren(...cards);
   box.hidden = false;
 }
 

@@ -47,6 +47,7 @@ import { deletePaymentFiles, proofPaths, registrationPhotoPaths } from '../_lib/
 import { editableEventIds } from '../_lib/event-editors.js';
 import { background, queueEventChange, sendEventChangeWhenDue, sendPaymentConfirmed } from '../_lib/notify.js';
 import { alertPaymentConfirmed, queueAdminEventNotice, sendAdminEventWhenDue } from '../_lib/staff-alerts.js';
+import { awardSpend, revokeSpend, refundEventMiles, milesForLeaving } from '../_lib/miles.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -384,6 +385,9 @@ async function deleteEvent(request, response, body, user) {
   const galleryPaths = (await galleryRows(body.id)).map((image) => image.path);
   // And the organisers' entry QR codes (migrations/027).
   const entryPaths = (await entryCodes(body.id)).map((code) => code.path);
+  // HelloMiles spent on its tickets go back (migrations/030); what was
+  // earned from it stays.
+  await refundEventMiles(body.id);
   const { data, error } = await database()
     .from(TABLES.events)
     .delete()
@@ -496,6 +500,8 @@ async function removeAttendee(request, response, body, user) {
     }
   }
   await deletePaymentFiles(proofs);
+  // HelloMiles spent on the ticket go back; what it earned goes.
+  await milesForLeaving(match.user_id, body.id);
   await audit(request, { action: 'rsvp.removed_by_editor', actorId: user.id, eventId: body.id, details: { username } });
   return ok(response, { attendees: await loadAttendees(event) });
 }
@@ -594,6 +600,12 @@ async function confirmPayment(request, response, body, user) {
     .eq('user_id', match.user_id);
   if (saveError) {
     throw saveError;
+  }
+  // 1 HelloMile for each S$1 paid (migrations/030), or taken back.
+  if (body.paid) {
+    await awardSpend(match.user_id, body.id, { ...stored, ...columns });
+  } else {
+    await revokeSpend(match.user_id, body.id);
   }
   let action = 'payment.unconfirmed';
   if (body.paid) {

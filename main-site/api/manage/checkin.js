@@ -23,7 +23,16 @@
 //        what the page did while offline, in order: check-ins (at: when,
 //        within the last day), door ID ticks and undos. A check-in someone
 //        else made first stands.
-// POST { action: "beacon", id, on }       -> { selfCheckin }
+// POST { action: "beacon", id, on, methods?, spot?, radius? }
+//        -> { selfCheckin, methods, spotSet, radius }
+//        self check-in on or off, and (migrations/030) its ways: methods,
+//        any of 'qr', 'wifi' and 'location' (at least one); spot, { lat, lng }
+//        from the organiser's phone for 'location' (null clears it); radius,
+//        25 to 1000 metres around it
+// "checkin" and "sync" take how: 'wifi' for a phone that checked in over
+// the same wifi (js/wifi-checkin.js), which sends its own code.
+// Checking someone in at a free event gives them its HelloMiles
+// (miles.js awardCheckin); undoing it takes them back.
 //
 // person: what the door needs: name, username, RSVP ID, what they come
 // for, their ticket and whether it is paid, where they stand with the
@@ -40,9 +49,11 @@ import { PAYMENT_COLUMNS } from '../_lib/events.js';
 import { sha256 } from '../_lib/crypto.js';
 import { attendeeCode, readAttendeeCode, attendeeCodeMatches, beaconCodesAhead } from '../_lib/checkin.js';
 import { eventIdProviders, idStanding } from '../_lib/id-checks.js';
+import { awardCheckin, revokeCheckin } from '../_lib/miles.js';
+import { selfCheckinMethods, wifiPeerId, SELF_CHECKIN_METHODS } from '../_lib/checkin.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EVENT_COLUMNS = 'id, slug, title, status, starts_at, ends_at, id_check_providers, id_check_door, self_checkin_on';
+const EVENT_COLUMNS = 'id, slug, title, status, starts_at, ends_at, id_check_providers, id_check_door, self_checkin_on, price_type, miles_checkin, self_checkin_methods, checkin_lat, checkin_lng, checkin_radius';
 const ATTENDEE_COLUMNS =
   `user_id, rsvp_number, meals, lepak, checked_in_at, checked_in_how, id_door_checked_at, ${PAYMENT_COLUMNS}, ` +
   `account:${TABLES.accounts}!user_id ( kind, username, display_name, legal_name, date_of_birth, id_verified_providers, helloid_pending, staff:${TABLES.users} ( username, display_name ) )`;
@@ -163,6 +174,21 @@ async function attendeeRows(eventId) {
   return data;
 }
 
+function hasSpot(event) {
+  if (typeof event.checkin_lat !== 'number') {
+    return false;
+  }
+  return typeof event.checkin_lng === 'number';
+}
+
+function radiusOf(event) {
+  const radius = Number(event.checkin_radius);
+  if (!Number.isInteger(radius)) {
+    return 100;
+  }
+  return radius;
+}
+
 // The event as the page shows it, and until when it keeps the list (the
 // end, or the start, plus a day).
 function eventView(event) {
@@ -180,6 +206,13 @@ function eventView(event) {
     title: event.title,
     cancelled: event.status === 'cancelled',
     selfCheckin: event.self_checkin_on === true,
+    // migrations/030: the ways people check themselves in, whether the
+    // location's spot is set, its radius, and the name this page takes on
+    // the PeerJS broker for same wifi.
+    selfMethods: selfCheckinMethods(event),
+    spotSet: hasSpot(event),
+    radius: radiusOf(event),
+    wifiPeer: wifiPeerId(event.id),
     idCheck: eventIdProviders(event).length > 0,
     idDoor: event.id_check_door === true,
     keepUntil,
@@ -269,7 +302,17 @@ async function markIn(event, row, user, how, idChecked, at) {
   }
   row.checked_in_at = at;
   row.checked_in_how = how;
+  // HelloMiles for being there, at a free event (migrations/030).
+  await awardCheckin(event, row.user_id);
   return false;
+}
+
+// How a check-in was made, from what the page sent.
+function howOf(sent, fallback) {
+  if (sent === 'scan' || sent === 'wifi') {
+    return sent;
+  }
+  return fallback;
 }
 
 async function checkIn(request, response, event, body, user) {
@@ -288,7 +331,7 @@ async function checkIn(request, response, event, body, user) {
   }
   let how = 'manual';
   if (typeof body.code === 'string' && body.code !== '') {
-    how = 'scan';
+    how = howOf(body.how, 'scan');
   }
   const already = await markIn(event, row, user, how, idChecked, new Date().toISOString());
   if (!already) {
@@ -309,6 +352,7 @@ async function markOut(event, row) {
   row.checked_in_at = null;
   row.checked_in_how = null;
   row.id_door_checked_at = null;
+  await revokeCheckin(row.user_id, event.id);
 }
 
 async function undo(request, response, event, body, user) {
@@ -362,10 +406,7 @@ async function sync(request, response, event, body, user) {
     if (!Number.isFinite(at) || at > now || now - at > SYNC_MAX_AGE_MS) {
       at = now;
     }
-    let how = 'manual';
-    if (entry.how === 'scan') {
-      how = 'scan';
-    }
+    const how = howOf(entry.how, 'manual');
     const already = await markIn(event, row, user, how, entry.idChecked === true, new Date(at).toISOString());
     results.push({ rsvpNumber, ok: true, already });
     applied += 1;
@@ -376,6 +417,44 @@ async function sync(request, response, event, body, user) {
   return ok(response, { results, counts: counts(rows) });
 }
 
+// The self check-in settings sent beside on: { ok: true, columns } or
+// { ok: false }.
+function readSelfSettings(body) {
+  const columns = {};
+  if (body.methods !== undefined) {
+    if (!Array.isArray(body.methods) || body.methods.some((method) => !SELF_CHECKIN_METHODS.includes(method))) {
+      return { ok: false };
+    }
+    const methods = SELF_CHECKIN_METHODS.filter((method) => body.methods.includes(method));
+    if (methods.length === 0) {
+      return { ok: false };
+    }
+    columns.self_checkin_methods = methods;
+  }
+  if (body.spot === null) {
+    columns.checkin_lat = null;
+    columns.checkin_lng = null;
+  } else if (body.spot !== undefined) {
+    if (typeof body.spot !== 'object' || Array.isArray(body.spot)) {
+      return { ok: false };
+    }
+    const lat = Number(body.spot.lat);
+    const lng = Number(body.spot.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return { ok: false };
+    }
+    columns.checkin_lat = lat;
+    columns.checkin_lng = lng;
+  }
+  if (body.radius !== undefined) {
+    if (!Number.isInteger(body.radius) || body.radius < 25 || body.radius > 1000) {
+      return { ok: false };
+    }
+    columns.checkin_radius = body.radius;
+  }
+  return { ok: true, columns };
+}
+
 async function setBeacon(request, response, event, body, user) {
   if (typeof body.on !== 'boolean') {
     return fail(response, 400, 'bad_request');
@@ -383,12 +462,18 @@ async function setBeacon(request, response, event, body, user) {
   if (body.on && event.status === 'cancelled') {
     return fail(response, 409, 'event_cancelled');
   }
-  const { error } = await database().from(TABLES.events).update({ self_checkin_on: body.on }).eq('id', event.id);
+  const settings = readSelfSettings(body);
+  if (!settings.ok) {
+    return fail(response, 400, 'bad_request');
+  }
+  const columns = { self_checkin_on: body.on, ...settings.columns };
+  const { error } = await database().from(TABLES.events).update(columns).eq('id', event.id);
   if (error) {
     throw error;
   }
-  await audit(request, { action: 'checkin.beacon', actorId: user.id, eventId: event.id, details: { on: body.on } });
-  return ok(response, { selfCheckin: body.on });
+  const saved = { ...event, ...columns };
+  await audit(request, { action: 'checkin.beacon', actorId: user.id, eventId: event.id, details: { on: body.on, methods: selfCheckinMethods(saved) } });
+  return ok(response, { selfCheckin: body.on, methods: selfCheckinMethods(saved), spotSet: hasSpot(saved), radius: radiusOf(saved) });
 }
 
 export default route('manage/checkin', async (request, response) => {

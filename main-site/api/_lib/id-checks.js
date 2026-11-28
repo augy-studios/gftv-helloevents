@@ -37,6 +37,7 @@ import { errorDetail } from './http.js';
 import { ensureStaffAccount } from './users.js';
 import { audit } from './guards.js';
 import { alertIdVerified } from './admin-chats.js';
+import { awardIdCheck } from './miles.js';
 import { ID_CHECK_PROVIDERS } from './event-rules.js';
 import { personName, birthDate } from '../../js/registration-fields.js';
 
@@ -487,6 +488,8 @@ async function applyApproved(check, outcome) {
   if (saveError) {
     throw saveError;
   }
+  // HelloMiles for passing, once (migrations/030).
+  await awardIdCheck(account.id);
 }
 
 // Reads a check's result from its provider and stores it; an approved one

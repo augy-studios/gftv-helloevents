@@ -70,6 +70,10 @@ export const TABLES = Object.freeze({
   // migrations/028: the email address each account confirmed, for email as a
   // backup second step and for password resets (email-factor.js).
   emailFactors: 'gftvevents_email_factors',
+  // migrations/030: the HelloMiles ledger (miles.js), and the last exchange
+  // rates fetched (fx.js).
+  miles: 'gftvevents_miles',
+  fxRates: 'gftvevents_fx_rates',
   // Owned by gftv.asia and shared by every GFTV site. Read here. The only
   // write is spending a shared backup code, which every GFTV site that
   // accepts them does (gftv-linktree api/admin/auth.js).

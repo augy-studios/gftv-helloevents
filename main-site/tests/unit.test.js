@@ -305,7 +305,7 @@ test('an attendee is a name, a username and staff or not, never an email or id',
   assert.deepEqual(Object.keys(staff).sort(), ['checkedInAt', 'contact', 'country', 'displayName', 'fursuiter', 'idCheck', 'idDoorCheckedAt', 'lepak', 'meals', 'pastVolunteer', 'payment', 'personal', 'registration', 'rsvpAt', 'rsvpNumber', 'staff', 'username', 'volunteer', 'volunteered']);
   assert.equal(staff.staff, true);
   const member = ser.attendeeView({ user_id: 'p1', rsvp_number: 7, created_at: 'x', account: { kind: 'public', id: 'p1', username: 'otter', display_name: 'Otter', email: 'otter@example.com' } });
-  const noPayment = { method: null, status: 'none', tier: null, items: [], amount: null, currency: null, reference: null, hasProof: false, submittedAt: null, paidAt: null, credit: 0 };
+  const noPayment = { method: null, status: 'none', tier: null, items: [], amount: null, currency: null, reference: null, hasProof: false, submittedAt: null, paidAt: null, credit: 0, miles: 0, milesOffset: 0 };
   assert.deepEqual(member, { rsvpNumber: 7, username: 'otter', displayName: 'Otter', staff: false, meals: [], lepak: false, country: null, volunteer: false, fursuiter: false, volunteered: false, pastVolunteer: false, payment: noPayment, contact: [], registration: [], personal: null, idCheck: null, checkedInAt: null, idDoorCheckedAt: null, rsvpAt: 'x' });
   assert.equal(JSON.stringify(member).includes('example.com'), false);
   // An attendee's country goes to the editors of a cross-border event only.

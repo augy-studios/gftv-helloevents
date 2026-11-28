@@ -104,6 +104,28 @@
             <section class="glass-card page-card tab-panel" role="tabpanel" id="panel-beacon" aria-labelledby="tab-beacon" hidden>
                 <p class="muted small" data-i18n="checkin.beacon-lede">While self check-in is on, show this QR code at the entrance. People going scan it with their phone's camera, which opens the event page and checks them in. It changes every 30 seconds, so a photo of it soon stops working, and it keeps changing with no connection.</p>
                 <label class="check"><input type="checkbox" id="beaconOn"><span data-i18n="checkin.beacon-on">Self check-in is on</span></label>
+                <!-- The ways people can check themselves in (migrations/030). -->
+                <fieldset class="u-mt-1" id="selfWays">
+                    <legend data-i18n="checkin.ways-title">Ways to check yourself in</legend>
+                    <label class="check"><input type="checkbox" data-self-way="qr"><span data-i18n="checkin.way.qr">Scanning the QR code on this screen</span></label>
+                    <label class="check"><input type="checkbox" data-self-way="wifi"><span data-i18n="checkin.way.wifi">Being on the same wifi as this device</span></label>
+                    <label class="check"><input type="checkbox" data-self-way="location"><span data-i18n="checkin.way.location">Being near this spot (their phone's location)</span></label>
+                </fieldset>
+                <div class="callout small u-mt-1" id="wifiBox" hidden>
+                    <p id="wifiState" role="status"></p>
+                    <p class="muted small" data-i18n="checkin.wifi-hint">Keep this page open on this device, on the venue's wifi (or share this device's hotspot). People going tap "I'm on the venue's wifi" on the event page, and their phone connects straight to this one. Guest wifi that keeps devices apart blocks it, so keep another way on too.</p>
+                </div>
+                <div class="u-mt-1" id="locationBox" hidden>
+                    <p class="small" id="spotState" role="status"></p>
+                    <div class="actions inline">
+                        <button class="btn" type="button" id="spotSet"><span data-icon="map"></span><span data-i18n="checkin.spot-set">Set the spot to where I am now</span></button>
+                    </div>
+                    <label class="field u-mt-1">
+                        <span data-i18n="checkin.spot-radius">Within this many metres of it</span>
+                        <input id="spotRadius" type="number" min="25" max="1000" step="5" inputmode="numeric">
+                        <span class="field-hint" data-i18n="checkin.spot-hint">Phones indoors are often 20 to 60 metres out, so up to 100 m of a phone's own accuracy is allowed on top. Only the distance is checked; nobody's location is kept.</span>
+                    </label>
+                </div>
                 <div class="checkin-beacon" id="beaconBox" hidden>
                     <div class="qr-code beacon-qr" id="beaconQr"></div>
                     <button class="btn" type="button" id="beaconFull"><span data-icon="external"></span><span data-i18n="checkin.beacon-full">Full screen</span></button>

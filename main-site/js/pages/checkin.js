@@ -15,7 +15,10 @@
 //
 // Self check-in: while it is on, the beacon tab shows a QR code that changes
 // every 30 seconds, from codes made a few hours ahead (also kept here), so
-// it keeps changing with no connection.
+// it keeps changing with no connection. Two more ways (migrations/030): same
+// wifi, where this page waits for phones to connect to it directly
+// (js/wifi-checkin.js) and checks in the code each one sends as if it were
+// scanned; and location, within a radius of a spot set from this device.
 
 import { session } from '../app.js';
 import { t as translate, onChange } from '../../assets/i18n/i18n.js';
@@ -24,6 +27,7 @@ import { createElement, errorText, openModal, closeModal, wireModals, formatDate
 import { iconNode } from '../icons.js';
 import { qrSvg } from '../qr.js';
 import { startTabs } from '../tabs.js';
+import { hostWifiCheckin } from '../wifi-checkin.js';
 
 const byId = (id) => document.getElementById(id);
 function eventIdOfPage() {
@@ -47,6 +51,9 @@ let lastCode = { text: '', at: 0 };
 let doorPending = null;
 let beaconTimer = null;
 let syncing = false;
+let stopWifi = null;
+let wifiPeer = null;
+let wakeLock = null;
 
 // ---------------------------------------------------------------------------
 // The copy on this device
@@ -559,12 +566,20 @@ function currentBeaconCode() {
   return state.beacon.codes.find((code) => [new Date(code.from).getTime() <= now, now < new Date(code.until).getTime()].every(Boolean));
 }
 
+function selfMethods() {
+  if (Array.isArray(state.event.selfMethods)) {
+    return state.event.selfMethods;
+  }
+  return ['qr'];
+}
+
 function renderBeacon() {
   clearTimeout(beaconTimer);
   byId('beaconOn').checked = state.event.selfCheckin;
+  renderSelfWays();
   const code = currentBeaconCode();
   byId('beaconBox').hidden = true;
-  if (!state.event.selfCheckin || !code) {
+  if (!state.event.selfCheckin || !code || !selfMethods().includes('qr')) {
     return;
   }
   byId('beaconBox').hidden = false;
@@ -586,6 +601,143 @@ async function loadBeaconCodes() {
   } catch {
     // The codes already here go on.
   }
+}
+
+// The ways on, the wifi host started or stopped, and the location's spot.
+function renderSelfWays() {
+  const on = state.event.selfCheckin;
+  const methods = selfMethods();
+  byId('selfWays').hidden = !on;
+  for (const box of document.querySelectorAll('[data-self-way]')) {
+    box.checked = methods.includes(box.dataset.selfWay);
+  }
+  let wifiOn = false;
+  if (on && methods.includes('wifi') && !state.event.cancelled) {
+    wifiOn = true;
+  }
+  byId('wifiBox').hidden = !wifiOn;
+  syncWifiHost(wifiOn);
+  byId('locationBox').hidden = !(on && methods.includes('location'));
+  let spotText = translate('checkin.spot-unset');
+  if (state.event.spotSet) {
+    spotText = translate('checkin.spot-done');
+  }
+  byId('spotState').textContent = spotText;
+  if (document.activeElement !== byId('spotRadius')) {
+    let radius = 100;
+    if (Number.isInteger(state.event.radius)) {
+      radius = state.event.radius;
+    }
+    byId('spotRadius').value = String(radius);
+  }
+}
+
+async function saveSelf(changes) {
+  byId('beaconError').textContent = '';
+  try {
+    const data = await post('/api/manage/checkin', { action: 'beacon', id: eventId, on: state.event.selfCheckin, ...changes });
+    state.event.selfMethods = data.methods;
+    state.event.spotSet = data.spotSet;
+    state.event.radius = data.radius;
+    save();
+  } catch (error) {
+    byId('beaconError').textContent = errorText(error);
+  }
+  renderBeacon();
+}
+
+function setSpot() {
+  if (!navigator.geolocation) {
+    byId('beaconError').textContent = translate('error.location_unsupported');
+    return;
+  }
+  byId('spotState').textContent = translate('checkin.spot-finding');
+  navigator.geolocation.getCurrentPosition(
+    (position) => saveSelf({ spot: { lat: position.coords.latitude, lng: position.coords.longitude } }),
+    () => {
+      byId('beaconError').textContent = translate('error.location_denied');
+      renderSelfWays();
+    },
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+  );
+}
+
+// Same wifi: a phone's code, checked in as a scan would be. The answer goes
+// back to the phone.
+async function wifiCode(code) {
+  if (state.event.cancelled) {
+    return { ok: false, error: 'event_cancelled' };
+  }
+  if (!code.startsWith(`ghe1.${eventId}.`)) {
+    return { ok: false, error: 'checkin_other_event' };
+  }
+  const fingerprint = await sha256(code);
+  const person = state.attendees.find((each) => each.fingerprint === fingerprint);
+  if (person) {
+    if (person.checkedInAt) {
+      return { ok: true, already: true, name: person.displayName };
+    }
+    if (needsDoorCheck(person)) {
+      askDoorCheck(person, 'wifi');
+      return { ok: false, error: 'wifi_id_check' };
+    }
+    checkIn(person, 'wifi');
+    return { ok: true, name: person.displayName };
+  }
+  if (!navigator.onLine) {
+    return { ok: false, error: 'checkin_not_found' };
+  }
+  try {
+    const data = await post('/api/manage/checkin', { action: 'checkin', id: eventId, code, how: 'wifi' });
+    await refresh();
+    showResult(data.person, 'ok', translate('checkin.done'));
+    return { ok: true, already: data.already, name: data.person.displayName };
+  } catch (error) {
+    let reason = 'checkin_failed';
+    if (error.code) {
+      reason = error.code;
+    }
+    return { ok: false, error: reason };
+  }
+}
+
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => {
+        wakeLock = null;
+      });
+    } else if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch {
+    // Not allowed here: the screen may sleep, and the page says so.
+  }
+}
+
+function syncWifiHost(on) {
+  const name = state.event.wifiPeer;
+  if (on && stopWifi && wifiPeer === name) {
+    return;
+  }
+  if (stopWifi) {
+    stopWifi();
+    stopWifi = null;
+    wifiPeer = null;
+  }
+  keepAwake(on);
+  if (!on || !name) {
+    return;
+  }
+  wifiPeer = name;
+  stopWifi = hostWifiCheckin(name, {
+    onCode: wifiCode,
+    onState: (wifiState) => {
+      byId('wifiState').textContent = translate(`checkin.wifi-state.${wifiState}`);
+    },
+  });
 }
 
 async function setBeacon(on) {
@@ -619,6 +771,29 @@ function wire() {
   });
   byId('listFilter').addEventListener('input', renderList);
   byId('beaconOn').addEventListener('change', () => setBeacon(byId('beaconOn').checked));
+  byId('selfWays').addEventListener('change', () => {
+    const methods = [...document.querySelectorAll('[data-self-way]')].filter((box) => box.checked).map((box) => box.dataset.selfWay);
+    if (methods.length === 0) {
+      byId('beaconError').textContent = translate('checkin.ways-none');
+      renderSelfWays();
+      return;
+    }
+    saveSelf({ methods });
+  });
+  byId('spotSet').addEventListener('click', setSpot);
+  byId('spotRadius').addEventListener('change', () => {
+    const radius = Math.round(Number(byId('spotRadius').value));
+    if (Number.isInteger(radius) && radius >= 25 && radius <= 1000) {
+      saveSelf({ radius });
+    } else {
+      renderSelfWays();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && stopWifi) {
+      keepAwake(true);
+    }
+  });
   byId('beaconFull').addEventListener('click', () => {
     const box = byId('beaconQr');
     if (box.requestFullscreen) {

@@ -2,7 +2,8 @@
 //
 // The checkout page (/checkout?slug=..., migrations/016) for someone signed
 // in: the tickets and what each costs them, the ways to pay, and their own
-// place and payment (serialize.js checkoutView). Released events only, or
+// place and payment (serialize.js checkoutView), with their HelloMiles and
+// what the event takes of them (migrations/030, miles.js checkoutMiles). Released events only, or
 // any event for an editor; anything else answers 404, as the event page
 // does.
 
@@ -11,6 +12,7 @@ import { requireUser } from '../_lib/session.js';
 import { canManage } from '../_lib/users.js';
 import { releasedEventBySlug, anyEventBySlug, attendance, withVolunteerSource, withTierCounts, volunteerStanding, contactSuggestion, eventAsksContact, DETAIL_COLUMNS } from '../_lib/events.js';
 import { checkoutView } from '../_lib/serialize.js';
+import { checkoutMiles } from '../_lib/miles.js';
 
 // The event for this person to check out from, or null.
 export async function checkoutEvent(slug, user) {
@@ -26,6 +28,7 @@ export async function checkoutAnswer(row, user) {
   await withTierCounts(row);
   const mine = await attendance(row.id, user.id);
   const standing = await volunteerStanding(row, user.id);
+  const miles = await checkoutMiles(row, user.id, mine.payment);
   let contactSuggest = {};
   if (!mine.going && eventAsksContact(row)) {
     contactSuggest = await contactSuggestion(user.id);
@@ -46,6 +49,7 @@ export async function checkoutAnswer(row, user) {
     personal: user.personal,
     idVerified: user.idVerified,
     helloidPending: user.helloidPending,
+    miles,
   });
 }
 

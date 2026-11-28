@@ -45,7 +45,7 @@
 // as `answerField: row.database_column`, through one of the small helpers
 // below when the column needs a default.
 
-import { isOver, isReleased, datesAnnounced, utcToWall, storedLocations, storedMeals, storedTiers, takesVolunteers, volunteerDiscountActive, storedTimetable, itemTimes, LINK_LABELS, paymentOptions, needsCheckout, paymentProblems, ticketPrice, PAYMENT_METHODS, lepakOffered, lepakLabel, lepakLimit, asksFursuiters, fursuiterTickShown, tierClosed, tierLeft, tierCurrency, registrationOpenFor, upgradeOptions, paidSoFar, donationOf, tierOptions, heldTiers, ticketOptions, includedTiers, tierLink, tierQrPath, sellsTiers, tieredRegistrationFields, heldRegistrationFields, questionTierPlaces } from './event-rules.js';
+import { isOver, isReleased, datesAnnounced, utcToWall, storedLocations, storedMeals, storedTiers, takesVolunteers, volunteerDiscountActive, storedTimetable, itemTimes, LINK_LABELS, paymentOptions, needsCheckout, paymentProblems, ticketPrice, PAYMENT_METHODS, lepakOffered, lepakLabel, lepakLimit, asksFursuiters, fursuiterTickShown, tierClosed, tierLeft, tierCurrency, registrationOpenFor, upgradeOptions, paidSoFar, milesOffsetOf, donationOf, tierOptions, heldTiers, ticketOptions, includedTiers, tierLink, tierQrPath, sellsTiers, tieredRegistrationFields, heldRegistrationFields, questionTierPlaces } from './event-rules.js';
 import { roleOf, canManage, avatarSource } from './users.js';
 import { sha256 } from './crypto.js';
 import { coverUrl } from './covers.js';
@@ -54,6 +54,8 @@ import { displayDescription } from './rich-text.js';
 import { storedContactFields, storedContactRule, storedContact, contactComplete } from '../../js/contact-fields.js';
 import { qrUrl } from './payments.js';
 import { eventIdProviders, idCheckPassed, idStanding } from './id-checks.js';
+import { offsetSettings, checkinMilesOf } from './miles-rules.js';
+import { selfCheckinMethods, wifiPeerId } from './checkin.js';
 import { configuredRegistrationFields, storedAnswers, answersComplete, missingAccountDetails, ageOn } from '../../js/registration-fields.js';
 
 // ---------------------------------------------------------------------------
@@ -536,6 +538,9 @@ function attendeePayment(row) {
     paidAt: missingToNull(row.paid_at),
     // Paid before an upgrade (migrations/024): only the rest is owed.
     credit: paidCredit(row),
+    // HelloMiles put towards it (migrations/030), and what they took off.
+    miles: milesUsedOf(row),
+    milesOffset: milesOffsetView(row),
   };
 }
 
@@ -1101,6 +1106,7 @@ export function publicEventDetail(row, viewer = {}, now = Date.now()) {
     // entryForViewer), or null.
     entry = missingToNull(viewer.entry);
   }
+  const selfCheckin = viewerSelfCheckin(row, viewer);
   // Someone going who said they are a fursuiter (migrations/023).
   let myFursuiter = false;
   if (viewer.going === true && viewer.fursuiter === true) {
@@ -1152,6 +1158,10 @@ export function publicEventDetail(row, viewer = {}, now = Date.now()) {
     idCheckProviders: eventIdProviders(row),
     // How people pay, and whether a ticket goes through /checkout.
     payment: { checkout: needsCheckout(row), methods: paymentOptions(row) },
+    // HelloMiles (migrations/030): whether tickets can be paid with them and
+    // up to how many SGD each, and what being checked in at a free event
+    // earns.
+    miles: eventMilesView(row),
     viewer: {
       signedIn: viewer.signedIn === true,
       going: viewer.going === true,
@@ -1170,6 +1180,9 @@ export function publicEventDetail(row, viewer = {}, now = Date.now()) {
       needsIdCheck,
       checkinCode,
       checkedInAt,
+      // The ways they can check themselves in beyond the QR code at the door
+      // (migrations/030), or null.
+      selfCheckin,
       entry,
       contact: myContact,
       contactMissing,
@@ -1178,6 +1191,61 @@ export function publicEventDetail(row, viewer = {}, now = Date.now()) {
       canUpgrade: canUpgradeNow(row, viewer, volunteerDiscount, now),
     },
   };
+}
+
+function milesOffsetMaxText(row) {
+  const max = Number(row.miles_offset_max);
+  if (!Number.isFinite(max)) {
+    return '10';
+  }
+  return String(max);
+}
+
+function eventMilesView(row) {
+  const settings = offsetSettings(row);
+  let checkin = 0;
+  if (row.price_type === 'free') {
+    checkin = checkinMilesOf(row);
+  }
+  let maxSgd = null;
+  if (settings.on) {
+    maxSgd = settings.maxSgd;
+  }
+  return { accepted: settings.on, maxSgd, checkin };
+}
+
+function hasCheckinSpot(row) {
+  if (typeof row.checkin_lat !== 'number') {
+    return false;
+  }
+  return typeof row.checkin_lng === 'number';
+}
+
+// For someone going, while self check-in is on: { methods } of 'wifi' and
+// 'location' (the QR code needs no button), and the name the organisers'
+// page has on the broker for 'wifi'. Null when there is neither, they are
+// checked in, or the event is cancelled.
+function viewerSelfCheckin(row, viewer) {
+  if (viewer.going !== true || row.self_checkin_on !== true || row.status === 'cancelled' || viewer.checkedInAt) {
+    return null;
+  }
+  const methods = selfCheckinMethods(row).filter((method) => {
+    if (method === 'wifi') {
+      return true;
+    }
+    if (method === 'location') {
+      return hasCheckinSpot(row);
+    }
+    return false;
+  });
+  if (methods.length === 0) {
+    return null;
+  }
+  let wifiPeer = null;
+  if (methods.includes('wifi')) {
+    wifiPeer = wifiPeerId(row.id);
+  }
+  return { methods, wifiPeer };
 }
 
 // Whether someone going has a tier to upgrade to.
@@ -1345,6 +1413,10 @@ export function managedEvent(row) {
     entryQrAudience: entryQrValue(row.entry_qr_audience, 'all'),
     entryQrShow: entryQrValue(row.entry_qr_show, 'always'),
     entryQrHours: stringOrBlank(row.entry_qr_hours),
+    // The HelloMiles tab (migrations/030).
+    milesOffsetOn: row.miles_offset_on === true,
+    milesOffsetMax: milesOffsetMaxText(row),
+    milesCheckin: String(checkinMilesOf(row)),
     volunteerDiscountEnabled: row.volunteer_discount_enabled === true,
     volunteerDiscountFrom: emptyToBlank(row.volunteer_discount_from),
     volunteerDiscountType: volunteerDiscountType(row),
@@ -1490,7 +1562,22 @@ function myCheckoutPayment(stored) {
     // left to pay (the whole amount when nothing was).
     credit: paidCredit(stored),
     due: amountDue(stored),
+    // HelloMiles put towards it (migrations/030), and what they took off.
+    miles: milesUsedOf(stored),
+    milesOffset: milesOffsetView(stored),
   };
+}
+
+function milesUsedOf(stored) {
+  if (Number.isInteger(stored.payment_miles) && stored.payment_miles > 0) {
+    return stored.payment_miles;
+  }
+  return 0;
+}
+
+// What HelloMiles took off, in the ticket's currency (0 for none).
+function milesOffsetView(stored) {
+  return milesOffsetOf(stored);
 }
 
 function paidCredit(stored) {
@@ -1505,7 +1592,7 @@ function amountDue(stored) {
   if (amount === null) {
     return null;
   }
-  return Math.max(0, Math.round((amount - paidSoFar(stored)) * 100) / 100);
+  return Math.max(0, Math.round((amount - paidSoFar(stored) - milesOffsetOf(stored)) * 100) / 100);
 }
 
 // The checkout page (migrations/016), for someone signed in. Only call this
@@ -1591,6 +1678,8 @@ export function checkoutView(row, viewer = {}, now = Date.now()) {
     paymentQrUrl,
     takesVolunteers: takesVolunteers(row),
     asksFursuiters: fursuiterTickShown(row),
+    // HelloMiles (migrations/030): theirs, and what this event takes of them.
+    miles: checkoutMilesView(viewer.miles),
     needsCountry,
     needsIdCheck,
     idCheckProviders: eventIdProviders(row),
@@ -1613,6 +1702,13 @@ export function checkoutView(row, viewer = {}, now = Date.now()) {
       upgrade: myUpgrade(row, viewer, volunteerDiscount, now),
     },
   };
+}
+
+function checkoutMilesView(miles) {
+  if (!miles) {
+    return { balance: 0, accepted: false, maxSgd: 0, mileSgd: 0.01, rates: {} };
+  }
+  return { balance: miles.balance, accepted: miles.accepted, maxSgd: miles.maxSgd, mileSgd: miles.mileSgd, rates: miles.rates };
 }
 
 function myDonation(row, viewer) {

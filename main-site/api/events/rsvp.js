@@ -20,6 +20,11 @@
 // a ticket, with meals if they like (meals then names them). It takes none
 // of the event's spaces, only one of its lepak places when it caps them.
 // Left out, it is false: the whole event, or just meals.
+// payment.miles (migrations/030): HelloMiles to put towards the ticket, at
+// an event taking them, paid by link or QR code; as many as fit under the
+// organisers' cap are used, spent at once and given back if the RSVP does
+// not go through (miles.js). Refused with miles_not_accepted, miles_method,
+// miles_not_enough or miles_rates_unavailable.
 // payment: for an event that takes payment online (migrations/016,
 // event-rules.js needsCheckout), what the checkout page sends to get a
 // ticket for the whole event: the method picked (one the event offers) and,
@@ -88,6 +93,7 @@ import { alertNewAttendee, alertAttendeeCompleted } from '../_lib/staff-alerts.j
 import { idCheckPassed } from '../_lib/id-checks.js';
 import { attendeeCode } from '../_lib/checkin.js';
 import { entryForViewer } from '../_lib/entry-codes.js';
+import { readMilesWanted, redeemForTicket, refundMiles, milesForLeaving, NO_MILES } from '../_lib/miles.js';
 import { readRegistrationAnswers, missingAccountDetails, registrationAsksFursuiting, photoNames } from '../../js/registration-fields.js';
 import { storedContactFields, storedContactRule, readContactAnswers } from '../../js/contact-fields.js';
 
@@ -141,6 +147,7 @@ const NO_PAYMENT = {
   payment_submitted_at: null,
   paid_at: null,
   paid_by: null,
+  ...NO_MILES,
 };
 
 // The tiers a checkout asks for, as sent: a basket (items), or the one tier
@@ -445,6 +452,7 @@ export default route('events/rsvp', async (request, response) => {
       registrationSent = check.answers;
     }
     let ticket = null;
+    let milesSpent = false;
     if (buying) {
       await withVolunteerSource(event);
       let answers = before.registration;
@@ -455,6 +463,16 @@ export default route('events/rsvp', async (request, response) => {
       if (!ticket.ok) {
         return fail(response, 400, ticket.error);
       }
+      const wanted = readMilesWanted(body.payment.miles);
+      if (wanted === null) {
+        return fail(response, 400, 'bad_request');
+      }
+      const withMiles = await redeemForTicket(event, session.user.id, ticket.columns, wanted);
+      if (!withMiles.ok) {
+        return fail(response, 400, withMiles.error);
+      }
+      ticket.columns = withMiles.columns;
+      milesSpent = withMiles.spent > 0;
     }
     // The tiers bought go in with the place, so the database can hold each
     // tier to its limit (migrations/025) under the same lock.
@@ -464,6 +482,9 @@ export default route('events/rsvp', async (request, response) => {
     }
     const { data, error } = await database().rpc('gftvevents_rsvp', rsvpArgs);
     if (error) {
+      if (milesSpent) {
+        await refundMiles(session.user.id, event.id);
+      }
       throw error;
     }
     const result = String(data);
@@ -472,12 +493,17 @@ export default route('events/rsvp', async (request, response) => {
     }
     const refusal = RESULTS[result];
     if (refusal) {
+      if (milesSpent) {
+        await refundMiles(session.user.id, event.id);
+      }
       const status = refusal[0];
       const errorCode = refusal[1];
       return fail(response, status, errorCode);
     }
     if (ticket && (result === 'ok' || result === 'changed')) {
       await writePayment(event.id, session.user.id, ticket.columns);
+    } else if (milesSpent) {
+      await refundMiles(session.user.id, event.id);
     }
     if (contactSent !== null) {
       await writeContact(event.id, session.user.id, contactSent);
@@ -495,6 +521,7 @@ export default route('events/rsvp', async (request, response) => {
     if (result === 'changed' && leftTicket && before.payment && ['awaiting', 'submitted'].includes(before.payment.payment_status)) {
       await writePayment(event.id, session.user.id, NO_PAYMENT);
       await deletePaymentFiles([before.payment.payment_proof_path]);
+      await refundMiles(session.user.id, event.id);
     }
     let volunteerChanged = false;
     if (typeof body.volunteer === 'boolean') {
@@ -507,7 +534,7 @@ export default route('events/rsvp', async (request, response) => {
     if (result === 'ok') {
       const details = { meals, lepak, volunteer: body.volunteer === true, fursuiter: body.fursuiter === true };
       if (ticket) {
-        details.payment = { method: ticket.columns.payment_method, tier: ticket.columns.payment_tier, items: ticket.columns.payment_items, amount: ticket.columns.payment_amount };
+        details.payment = { method: ticket.columns.payment_method, tier: ticket.columns.payment_tier, items: ticket.columns.payment_items, amount: ticket.columns.payment_amount, miles: ticket.columns.payment_miles };
       }
       await audit(request, { action: 'rsvp.going', actorId: session.user.id, eventId: event.id, details });
       // "You're going", with every place and the meals they are coming for.
@@ -541,6 +568,8 @@ export default route('events/rsvp', async (request, response) => {
       const photos = photoNames(before.registration).map((name) => registrationPhotoPath(event.id, session.user.id, name));
       await deletePaymentFiles([before.payment.payment_proof_path, ...photos]);
     }
+    // HelloMiles spent on the ticket come back; what it earned goes.
+    await milesForLeaving(session.user.id, event.id);
     await audit(request, { action: 'rsvp.cancelled', actorId: session.user.id, eventId: event.id });
   } else if (body.going === undefined && (body.contact !== undefined || body.registration !== undefined)) {
     // Just the contact details or registration answers, from someone going.

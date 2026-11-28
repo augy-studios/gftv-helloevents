@@ -14,6 +14,7 @@ import { database, TABLES } from './supabase.js';
 import { deletePaymentFiles } from './payments.js';
 import { encryptSecret, decryptSecret } from './crypto.js';
 import { alertIdVerified } from './admin-chats.js';
+import { awardIdCheck } from './miles.js';
 
 const COLUMNS =
   'id, account_id, status, decided_auto, reviewed_by, id_photo_path, selfie_path, findings, verified_name, verified_birth, ' +
@@ -208,6 +209,8 @@ async function applyApproval(check) {
   if (saveError) {
     throw saveError;
   }
+  // HelloMiles for passing, once (migrations/030).
+  await awardIdCheck(account.id);
   // Approved by the checks at once or by an admin's review: the admins hear
   // either way.
   await alertIdVerified(account.id, 'helloid');

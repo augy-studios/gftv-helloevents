@@ -42,6 +42,8 @@ import { passkeyView } from '../_lib/serialize.js';
 import { emailConfigured } from '../_lib/email.js';
 import { confirmedEmail, saveConfirmedEmail, removeConfirmedEmail, maskEmail, sendEmailCode, emailCodeOk, challengeForLink } from '../_lib/email-factor.js';
 import { LIMITS } from '../_lib/event-rules.js';
+import { syncMiles } from '../_lib/miles.js';
+import { background } from '../_lib/notify.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -418,4 +420,9 @@ export default route('me/security', async (request, response) => {
     return fail(response, 400, 'bad_request');
   }
   await step({ request, response, body, userId, user });
+  // A way in added now earns its HelloMiles at once (migrations/030), so
+  // removing it again straight after cannot dodge the "once".
+  if (body.action !== 'delete-account') {
+    background(syncMiles(userId));
+  }
 });

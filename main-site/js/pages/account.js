@@ -19,6 +19,7 @@ import { startTours } from '../tour.js';
 import { fillCountrySelect } from '../choices.js';
 import { startAccountStickers } from '../account-stickers.js';
 import { startIdCheckSection, renderIdCheck } from '../account-idcheck.js';
+import { startAccountMiles } from '../account-miles.js';
 
 const byId = (id) => document.getElementById(id);
 let currentUser = null;
@@ -368,6 +369,7 @@ async function load() {
   renderSecurity();
   confirmEmailFromLink();
   startAccountStickers(currentUser);
+  startAccountMiles();
   startIdCheckSection(currentUser, {
     onUser(user) {
       currentUser = user;

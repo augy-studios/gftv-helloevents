@@ -179,6 +179,8 @@ const DETAIL = [
   ...nest('timetable', TIMETABLE),
   ...nest('volunteers', ['wanted', 'discount']), 'fursuitersAsked', 'idCheckProviders',
   ...nest('payment', ['checkout', 'methods']),
+  // migrations/030: HelloMiles on tickets, and for checking in at a free event.
+  ...nest('miles', ['accepted', 'maxSgd', 'checkin']),
   ...nest('lepak', ['offered', 'label', 'limit', 'left']),
   ...nest('contact', [...listOf('fields', ['id', 'type', 'label']), 'rule']),
   ...nest('registration', ['fields', 'currency']),
@@ -187,6 +189,8 @@ const DETAIL = [
     // migrations/027: an ID check to pass first, their check-in QR code,
     // when they were checked in, and the organisers' entry code for them.
     'needsIdCheck', 'checkinCode', 'checkedInAt', 'entry',
+    // migrations/030: the ways to check themselves in (null while off).
+    'selfCheckin',
     ...nest('payment', ['method', 'status']), 'contact', 'contactMissing',
     ...nest('registration', ['answers', 'photos', 'missing', 'accountMissing', 'personal', 'tier', 'asked', 'open']), 'canUpgrade',
   ]),
@@ -207,6 +211,8 @@ const EDITOR = [
   ...listOf('meals', ['id', 'label', 'limit', ...listOf('locations', EDITOR_LOCATION)]),
   'volunteersWanted', 'fursuitersAsked', 'volunteerDiscountEnabled', 'volunteerDiscountFrom', 'volunteerDiscountType', 'volunteerDiscountValue',
   'idCheckProviders', 'idCheckDoor', 'entryQrMode', 'entryQrAudience', 'entryQrShow', 'entryQrHours',
+  // migrations/030: the HelloMiles tab.
+  'milesOffsetOn', 'milesOffsetMax', 'milesCheckin',
   'timetableView', ...listOf('timetableRooms', ['id', 'name', 'tag']),
   ...listOf('timetableItems', ['title', 'date', 'start', 'end', 'room', 'note']), 'staffNotes',
   'paymentMethods', 'paymentLink', 'paymentInstructions', 'paymentQrUrl', 'paymentProblems',
@@ -222,7 +228,7 @@ const CROP = ['x', 'y', 'width', 'height'];
 const ATTENDEE = [
   'rsvpNumber', 'username', 'displayName', 'staff', 'meals', 'lepak', 'country', 'volunteer', 'fursuiter', 'volunteered', 'pastVolunteer', 'rsvpAt',
   ...listOf('contact', ['id', 'type', 'label', 'value']),
-  ...nest('payment', ['method', 'status', 'tier', 'items', 'amount', 'currency', 'reference', 'hasProof', 'submittedAt', 'paidAt', 'credit']),
+  ...nest('payment', ['method', 'status', 'tier', 'items', 'amount', 'currency', 'reference', 'hasProof', 'submittedAt', 'paidAt', 'credit', 'miles', 'milesOffset']),
   'registration', 'personal',
   // migrations/027
   'idCheck', 'checkedInAt', 'idDoorCheckedAt',
@@ -233,7 +239,7 @@ const CHECKIN_PERSON = [
   'rsvpNumber', 'username', 'displayName', 'staff', 'comingFor', 'ticket', 'paymentStatus', 'idCheck', 'legalName', 'dateOfBirth',
   'idDoorCheckedAt', 'checkedInAt', 'checkedInHow',
 ];
-const CHECKIN_EVENT = ['id', 'slug', 'title', 'cancelled', 'selfCheckin', 'idCheck', 'idDoor', 'keepUntil'];
+const CHECKIN_EVENT = ['id', 'slug', 'title', 'cancelled', 'selfCheckin', 'selfMethods', 'spotSet', 'radius', 'wifiPeer', 'idCheck', 'idDoor', 'keepUntil'];
 // The staff tools under the events on /manage.
 const FILTER = ['id', 'term'];
 const FLAGGED = ['username', 'displayName', 'term'];
@@ -618,7 +624,7 @@ test('the check-in page, ID checks and entry codes answer only what their pages 
   assertKeys(await editor.call(checkin, { method: 'POST', body: { action: 'undo', id, rsvpNumber: 1 } }), [...nest('person', CHECKIN_PERSON), ...nest('counts', ['going', 'checkedIn'])]);
   const synced = await editor.call(checkin, { method: 'POST', body: { action: 'sync', id, entries: [{ rsvpNumber: 1, at: new Date().toISOString(), how: 'scan', idChecked: true }] } });
   assertKeys(synced, [...listOf('results', ['rsvpNumber', 'ok', 'already']), ...nest('counts', ['going', 'checkedIn'])]);
-  assertKeys(await editor.call(checkin, { method: 'POST', body: { action: 'beacon', id, on: true } }), ['selfCheckin']);
+  assertKeys(await editor.call(checkin, { method: 'POST', body: { action: 'beacon', id, on: true } }), ['selfCheckin', 'methods', 'spotSet', 'radius']);
   assertKeys(await editor.call(checkin, { query: { id, beacon: '1' } }), ['beacon', ...listOf('beacon.codes', ['url', 'from', 'until'])]);
 
   assertKeys(await editor.call(entryCodesRoute, { query: { id } }), ['codes']);

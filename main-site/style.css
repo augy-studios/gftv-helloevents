@@ -2387,3 +2387,22 @@ body.legal { padding: 32px 16px 48px; }
   .legal-table td { display: block; padding: 2px 0; border: 0; }
   .legal-table td::before { content: attr(data-label) ": "; font-weight: 600; }
 }
+
+/* HelloMiles (migrations/030): the account page's tab, and the editor's. */
+.miles-balance { font-size: 2rem; font-weight: 700; color: var(--brand-text); margin: 0.25rem 0 0; }
+.miles-earn { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; display: grid; gap: 0.25rem; }
+.miles-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.miles-what { display: grid; gap: 0.1rem; min-width: 0; overflow-wrap: anywhere; }
+.miles-amount { white-space: nowrap; color: var(--brand-text); }
+.miles-amount.is-spent { color: var(--text-muted); }
+.self-checkin-ways { display: grid; gap: 0.5rem; margin-top: 0.5rem; }
+.self-checkin-ways .btn { justify-content: center; }

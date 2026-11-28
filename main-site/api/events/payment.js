@@ -17,6 +17,8 @@
 // method: another of the ways the event offers. Paying on the day turns the
 // ticket into a plain RSVP; link or QR code waits for payment again. What
 // was reported so far is dropped, screenshot and all. The amount stays.
+// HelloMiles (migrations/030) only go on tickets paid by link or QR code:
+// paying on the day instead gives back any put on it.
 //
 // upgrade (migrations/024): swaps the dearest tier held (one of) for a
 // dearer one still sold (event-rules.js upgradeOptions), paid by method
@@ -39,6 +41,7 @@ import { preparePicture, storeProof, deletePaymentFiles, MAX_PROOF_BYTES } from 
 import { checkoutEvent, checkoutAnswer } from './checkout.js';
 import { background } from '../_lib/notify.js';
 import { alertPaymentReported } from '../_lib/staff-alerts.js';
+import { refundMiles, awardSpend, NO_MILES } from '../_lib/miles.js';
 
 const MAX_BODY_BYTES = Math.ceil((MAX_PROOF_BYTES * 4) / 3) + 4096;
 
@@ -116,13 +119,20 @@ async function switchMethod(request, response, event, user, stored, body) {
   if (ONLINE_METHODS.includes(body.method)) {
     status = 'awaiting';
   }
-  await writePayment(event.id, user.id, {
+  const columns = {
     payment_method: body.method,
     payment_status: status,
     payment_reference: null,
     payment_proof_path: null,
     payment_submitted_at: null,
-  });
+  };
+  if (!ONLINE_METHODS.includes(body.method)) {
+    Object.assign(columns, NO_MILES);
+  }
+  await writePayment(event.id, user.id, columns);
+  if (!ONLINE_METHODS.includes(body.method)) {
+    await refundMiles(user.id, event.id);
+  }
   await deletePaymentFiles([stored.payment_proof_path]);
   await audit(request, { action: 'payment.method_changed', actorId: user.id, eventId: event.id, details: { method: body.method } });
   return ok(response, { checkout: await checkoutAnswer(event, user) });
@@ -177,6 +187,13 @@ async function upgrade(request, response, event, user, stored, body) {
     columns.paid_at = null;
     columns.paid_by = null;
   }
+  // Paying on the day for the upgrade gives back HelloMiles not yet used up
+  // by a confirmed payment.
+  let milesBack = false;
+  if (!ONLINE_METHODS.includes(body.method) && stored.payment_status !== 'paid') {
+    Object.assign(columns, NO_MILES);
+    milesBack = true;
+  }
   // The new tier takes its place first, under the event's lock, so it is
   // held to its limit (migrations/025).
   const { data: taken, error } = await database().rpc('gftvevents_take_tiers', { p_event_id: event.id, p_user_id: user.id, p_items: priced.items });
@@ -190,6 +207,13 @@ async function upgrade(request, response, event, user, stored, body) {
     return fail(response, 404, 'not_going');
   }
   await writePayment(event.id, user.id, columns);
+  if (milesBack) {
+    await refundMiles(user.id, event.id);
+  }
+  // Still paid (nothing more to pay): its HelloMiles follow the new amount.
+  if (status === 'paid') {
+    await awardSpend(user.id, event.id, { ...stored, ...columns });
+  }
   await deletePaymentFiles([stored.payment_proof_path]);
   await audit(request, { action: 'payment.upgraded', actorId: user.id, eventId: event.id, details: { from: stored.payment_tier, to: priced.text, amount: priced.amount, credit } });
   return ok(response, { checkout: await checkoutAnswer(event, user) });

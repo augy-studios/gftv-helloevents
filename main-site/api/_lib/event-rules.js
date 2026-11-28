@@ -852,7 +852,41 @@ function readCapacity(body, fields) {
   if (body.idCheckDoor !== undefined) {
     fields.id_check_door = body.idCheckDoor === true;
   }
-  return readEntryQr(body, fields);
+  const entryError = readEntryQr(body, fields);
+  if (entryError) {
+    return entryError;
+  }
+  return readMiles(body, fields);
+}
+
+// The HelloMiles tab (migrations/030, miles.js): whether a ticket's price
+// can be partly paid with HelloMiles (milesOffsetOn), at most how many SGD
+// off each ticket (milesOffsetMax, 0 to 10000, cents allowed), and the
+// HelloMiles a free event gives for being checked in (milesCheckin, a whole
+// number from 0 to 1000). Each is kept as stored when the form leaves it
+// out.
+export const MILES_OFFSET_MAX_LIMIT = 10000;
+export const MILES_CHECKIN_LIMIT = 1000;
+
+function readMiles(body, fields) {
+  if (body.milesOffsetOn !== undefined) {
+    fields.miles_offset_on = body.milesOffsetOn === true;
+  }
+  if (body.milesOffsetMax !== undefined) {
+    const max = Number(body.milesOffsetMax);
+    if (body.milesOffsetMax === '' || body.milesOffsetMax === null || !Number.isFinite(max) || max < 0 || max > MILES_OFFSET_MAX_LIMIT) {
+      return 'milesOffsetMax';
+    }
+    fields.miles_offset_max = Math.round(max * 100) / 100;
+  }
+  if (body.milesCheckin !== undefined) {
+    const miles = Number(body.milesCheckin);
+    if (body.milesCheckin === '' || body.milesCheckin === null || !Number.isInteger(miles) || miles < 0 || miles > MILES_CHECKIN_LIMIT) {
+      return 'milesCheckin';
+    }
+    fields.miles_checkin = miles;
+  }
+  return null;
 }
 
 // The organisers' own entry QR codes (migrations/027, entry-codes.js): off,
@@ -2539,8 +2573,22 @@ export function donationOf(row, registration) {
   return Math.round(amount * 100) / 100;
 }
 
-// What has been paid towards someone's ticket so far: all of it once it is
-// confirmed paid, otherwise what was paid before their last upgrade.
+// What HelloMiles took off someone's ticket (migrations/030), in its
+// currency: 0 for none.
+export function milesOffsetOf(stored) {
+  if (!stored) {
+    return 0;
+  }
+  const offset = Number(stored.payment_miles_offset);
+  if (!Number.isFinite(offset) || offset <= 0) {
+    return 0;
+  }
+  return offset;
+}
+
+// What has been paid towards someone's ticket so far, in money: all of it
+// once it is confirmed paid (less what HelloMiles took off, which is never
+// owed), otherwise what was paid before their last upgrade.
 export function paidSoFar(stored) {
   if (!stored) {
     return 0;
@@ -2550,7 +2598,7 @@ export function paidSoFar(stored) {
     if (!Number.isFinite(amount)) {
       return 0;
     }
-    return amount;
+    return Math.max(0, Math.round((amount - milesOffsetOf(stored)) * 100) / 100);
   }
   const credit = Number(stored.payment_credit);
   if (!Number.isFinite(credit) || credit < 0) {
@@ -2684,6 +2732,6 @@ export function upgradeBasket(row, stored, index, tierName, { volunteerDiscount 
     return { ok: false, error: 'tiers_not_together' };
   }
   const amount = Math.round((priced.amount + donationOf(row, stored.registration)) * 100) / 100;
-  const due = Math.max(0, Math.round((amount - paidSoFar(stored)) * 100) / 100);
+  const due = Math.max(0, Math.round((amount - paidSoFar(stored) - milesOffsetOf(stored)) * 100) / 100);
   return { ok: true, items: priced.items, text: priced.text, tiers: priced.tiers, amount, due, methods, currency: priced.currency };
 }

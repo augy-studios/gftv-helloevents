@@ -18,7 +18,7 @@ test('the account page shows the profile, RSVPs, and when each passkey was last 
   await expect(page.locator('#username')).toHaveText(PASSKEY_MEMBER.username);
   await expect(page.locator('#role')).toHaveText('Member');
   const tabs = page.getByRole('tab');
-  await expect(tabs).toHaveText(['My events', 'Notifications', 'Security', /^Profile/], { useInnerText: true });
+  await expect(tabs).toHaveText(['My events', 'HelloMiles', 'Notifications', 'Security', /^Profile/], { useInnerText: true });
   // No country of origin yet (an account from before migrations/015): the
   // Profile tab is marked.
   await expect(page.locator('#profileMark')).toBeVisible();

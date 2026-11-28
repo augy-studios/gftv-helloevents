@@ -74,6 +74,7 @@
 
             <div class="tabs" role="tablist" id="accountTabs" aria-label="Account" data-i18n-attr="aria-label:account.tabs-label">
                 <button class="tab" type="button" role="tab" id="tab-going" data-tab="going" aria-controls="panel-going" aria-selected="true"><span data-icon="calendar"></span><span data-i18n="account.tab.going">My events</span></button>
+                <button class="tab" type="button" role="tab" id="tab-miles" data-tab="miles" aria-controls="panel-miles" aria-selected="false" tabindex="-1"><span data-icon="star"></span><span data-i18n="miles.title">HelloMiles</span></button>
                 <button class="tab" type="button" role="tab" id="tab-notifications" data-tab="notifications" aria-controls="panel-notifications" aria-selected="false" tabindex="-1"><span data-icon="bell"></span><span data-i18n="notify.title">Notifications</span></button>
                 <button class="tab" type="button" role="tab" id="tab-security" data-tab="security" aria-controls="panel-security" aria-selected="false" tabindex="-1"><span data-icon="shield"></span><span data-i18n="security.title">Security</span></button>
                 <button class="tab" type="button" role="tab" id="tab-profile" data-tab="profile" aria-controls="panel-profile" aria-selected="false" tabindex="-1"><span data-icon="user"></span><span data-i18n="account.tab.profile">Profile</span><span class="tab-mark" id="profileMark" hidden><span aria-hidden="true">•</span><span class="visually-hidden" data-i18n="account.country-missing-mark">(country of origin to add)</span></span></button>
@@ -87,6 +88,25 @@
                     <summary data-i18n="account.past-title">Past events</summary>
                     <div class="event-grid compact u-mt-1" id="rsvpPast"></div>
                 </details>
+            </section>
+
+            <!-- HelloMiles (migrations/030, js/account-miles.js). -->
+            <section class="glass-card page-card" role="tabpanel" id="panel-miles" aria-labelledby="tab-miles" hidden>
+                <h2 data-i18n="miles.title">HelloMiles</h2>
+                <p class="miles-balance" id="milesBalance" aria-live="polite"></p>
+                <p class="muted small" id="milesWorth"></p>
+                <h3 class="section-label u-mt-1" data-i18n="miles.earn-title">How to earn them</h3>
+                <ul class="miles-earn">
+                    <li data-i18n="miles.earn-2fa">100 for each way of signing in with 2FA: an authenticator app, a passkey, Telegram and a confirmed email</li>
+                    <li data-i18n="miles.earn-id">500 for verifying your ID</li>
+                    <li data-i18n="miles.earn-spend">1 for every S$1 you pay for a ticket, once the organisers confirm it</li>
+                    <li data-i18n="miles.earn-checkin">Some for checking in at a free event, as its organisers set</li>
+                </ul>
+                <p class="muted small" data-i18n="miles.spend-hint">Use them at checkout to pay part of a ticket, where the organisers allow it. 100 HelloMiles are S$1 off, and they never expire.</p>
+                <h3 class="section-label u-mt-1" data-i18n="miles.history-title">History</h3>
+                <ul class="item-list" id="milesHistory"></ul>
+                <p class="muted small" id="milesEmpty" hidden data-i18n="miles.history-empty">Nothing yet.</p>
+                <div class="callout danger" id="milesError" role="alert"></div>
             </section>
 
             <section class="glass-card page-card" role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications" hidden>

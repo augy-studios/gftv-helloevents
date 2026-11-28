@@ -24,7 +24,9 @@ export const DETAIL_COLUMNS =
   'timetable_view, timetable_rooms, timetable_items, external_url_label, external_url_custom_label, cross_border, ' +
   'payment_methods, payment_link, payment_qr_path, payment_instructions, lepak_enabled, lepak_limit, lepak_label, contact_fields, contact_rule, ' +
   'fursuiters_asked, registration_enabled, registration_fields, organiser_chat_ids, id_check_providers, id_check_door, self_checkin_on, ' +
-  'entry_qr_mode, entry_qr_audience, entry_qr_show, entry_qr_hours';
+  'entry_qr_mode, entry_qr_audience, entry_qr_show, entry_qr_hours, ' +
+  // migrations/030: HelloMiles, and the ways to check yourself in.
+  'miles_offset_on, miles_offset_max, miles_checkin, self_checkin_methods, checkin_lat, checkin_lng, checkin_radius';
 
 // The edit form's columns (serialize.js managedEvent). No stored timestamps:
 // the form shows none, and nothing here reads them.
@@ -160,7 +162,7 @@ export async function withTierCounts(row) {
 // The attendee columns that say where someone's payment stands
 // (migrations/016), read by attendance and the attendee list.
 export const PAYMENT_COLUMNS =
-  'payment_method, payment_status, payment_tier, payment_items, payment_amount, payment_currency, payment_reference, payment_proof_path, payment_submitted_at, paid_at, payment_credit';
+  'payment_method, payment_status, payment_tier, payment_items, payment_amount, payment_currency, payment_reference, payment_proof_path, payment_submitted_at, paid_at, payment_credit, payment_miles, payment_miles_offset';
 
 // Whether someone is going, the meals they are coming for (empty for the
 // whole event, migrations/007), whether they signed up to volunteer
