@@ -25,6 +25,7 @@ export default {
   'notice.timetable-text': '时间表有变动，请前往活动页面查看最新安排。',
   'notice.paid': '付款已确认',
   'notice.paid-text': '你的付款已确认，届时见！',
+  'notice.paid-miles.other': '你获得了 {miles} HelloMiles。',
   'notice.helloid-declined': '身份验证未通过',
   'notice.helloid-declined-text': 'HelloID 无法验证你的身份证件。请在账户页面查看原因，然后重试。',
   'notice.helloid-approved': '身份已验证',

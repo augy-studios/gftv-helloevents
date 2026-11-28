@@ -193,24 +193,27 @@ async function spendRow(accountId, eventId) {
 // stored: the attendee row's payment columns. existing: the spend row
 // already there (undefined to look it up). When the rates cannot be
 // reached, nothing changes, and syncMiles tries again later.
+//
+// Returns the HelloMiles the ticket now earns (0 for none, such as a ticket
+// not paid), or null when the rates could not be reached to work it out.
 export async function awardSpend(accountId, eventId, stored, existing = undefined) {
   if (!stored || stored.payment_status !== 'paid') {
-    return;
+    return 0;
   }
   const basis = spendBasis(stored);
   if (!basis) {
-    return;
+    return 0;
   }
   let row = existing;
   if (row === undefined) {
     row = await spendRow(accountId, eventId);
   }
   if (row && row.basis === basis.text) {
-    return;
+    return Number(row.amount);
   }
   const rate = await rateFor(basis.currency);
   if (rate === null) {
-    return;
+    return null;
   }
   const miles = earnedFor(basis.cash / rate, ticketEarnRateOf(stored));
   const source = `spend:${eventId}`;
@@ -218,16 +221,17 @@ export async function awardSpend(accountId, eventId, stored, existing = undefine
     if (row) {
       await removeRow(accountId, source);
     }
-    return;
+    return 0;
   }
   if (row) {
     const { error } = await database().from(TABLES.miles).update({ amount: miles, basis: basis.text }).eq('account_id', accountId).eq('source', source);
     if (error) {
       throw error;
     }
-    return;
+    return miles;
   }
   await addOnce(accountId, source, miles, { eventId, basis: basis.text });
+  return miles;
 }
 
 export async function revokeSpend(accountId, eventId) {

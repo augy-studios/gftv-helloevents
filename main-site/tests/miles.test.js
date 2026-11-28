@@ -230,6 +230,12 @@ test('a ticket marked Paid earns 5 HelloMiles per S$1, converted from other curr
   assert.equal(answer.json.balance, 100 + 200 + 100);
   assert.ok(answer.json.history.some((row) => row.kind === 'spend' && row.event.slug === 'kl-con'));
 
+  // What it earned is given back (for the "Payment confirmed" notice), and
+  // again when nothing changed.
+  const stored = db.table('gftvevents_attendees').find((row) => row.event_id === sgd.id && row.user_id === accountId('buyer'));
+  assert.equal(await miles.awardSpend(accountId('buyer'), sgd.id, stored), 200);
+  assert.equal(await miles.awardSpend(accountId('buyer'), sgd.id, { ...stored, payment_status: 'submitted' }), 0);
+
   // Unticked: gone again.
   await confirm(sgd, false);
   assert.equal(ledger('buyer').some((row) => row.source === `spend:${sgd.id}`), false);

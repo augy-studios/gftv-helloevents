@@ -613,8 +613,9 @@ async function confirmPayment(request, response, body, user) {
   }
   // The ticket's earn rate for each S$1 paid (migrations/030, 031), or
   // taken back.
+  let earned = null;
   if (body.paid) {
-    await awardSpend(match.user_id, body.id, { ...stored, ...columns });
+    earned = await awardSpend(match.user_id, body.id, { ...stored, ...columns });
   } else {
     await revokeSpend(match.user_id, body.id);
   }
@@ -624,7 +625,9 @@ async function confirmPayment(request, response, body, user) {
   }
   await audit(request, { action, actorId: user.id, eventId: body.id, details: { username } });
   if (body.paid && stored.payment_status !== 'paid') {
-    background(sendPaymentConfirmed(event, match.user_id));
+    // With the HelloMiles it earned (none said when the rates could not be
+    // reached; syncMiles awards them later).
+    background(sendPaymentConfirmed(event, match.user_id, earned));
     background(alertPaymentConfirmed(event, match.user_id));
   }
   return ok(response, { attendees: await loadAttendees(event) });

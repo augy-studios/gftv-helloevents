@@ -851,6 +851,19 @@ test('a notice carries public fields only', () => {
   assert.ok(notify.noticeFor('new', row({ dates_hidden: true })).lines.includes('Dates to be announced'));
 });
 
+test('a payment confirmed says the HelloMiles it earned, when there are any', () => {
+  const r = row();
+  const plain = 'Your payment is confirmed. See you there.';
+  assert.equal(notify.noticeFor('paid', r).intro, plain);
+  assert.equal(notify.noticeFor('paid', r, 'en', { miles: 0 }).intro, plain);
+  const earned = notify.noticeFor('paid', r, 'en', { miles: 1250 });
+  assert.equal(earned.intro, `${plain} You earned 1,250 HelloMiles.`);
+  assert.deepEqual(earned.lines, [earned.intro]);
+  assert.ok(msgs.eventNoticeMessage(earned).fallback.includes('You earned 1,250 HelloMiles.'));
+  assert.equal(notify.noticeFor('paid', r, 'en', { miles: 1 }).intro, `${plain} You earned 1 HelloMile.`);
+  assert.ok(notify.noticeFor('paid', r, 'zh-SG', { miles: 200 }).intro.endsWith('你获得了 200 HelloMiles。'));
+});
+
 test('a Telegram event notice puts the date, time and place on lines of their own, with the cover under the link', () => {
   const cover = '11111111-1111-4111-8111-111111111111/AbCdEfGhIjKlMnOpQrStUv.webp';
   const r = row({ starts_at: '2032-08-06T10:00:00.000Z', timezone: 'Asia/Singapore', venue_name: 'Hall', city: 'Singapore', is_online: false, cover_image_path: cover });

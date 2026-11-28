@@ -35,6 +35,8 @@ export default {
   'notice.timetable-text': 'The timetable changed. See the event page for the latest.',
   'notice.paid': 'Payment confirmed',
   'notice.paid-text': 'Your payment is confirmed. See you there.',
+  'notice.paid-miles.one': 'You earned {miles} HelloMile.',
+  'notice.paid-miles.other': 'You earned {miles} HelloMiles.',
   'notice.helloid-declined': 'ID check not approved',
   'notice.helloid-declined-text': 'HelloID could not verify your ID. See why on your account page, and try again.',
   'notice.helloid-approved': 'ID verified',

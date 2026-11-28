@@ -28,6 +28,8 @@ export default {
   'notice.timetable-text': 'கால அட்டவணை மாறியுள்ளது. சமீபத்திய விவரங்களுக்கு நிகழ்வுப் பக்கத்தைப் பார்க்கவும்.',
   'notice.paid': 'கட்டணம் உறுதிசெய்யப்பட்டது',
   'notice.paid-text': 'உங்கள் கட்டணம் உறுதிசெய்யப்பட்டது. அங்கே சந்திப்போம்.',
+  'notice.paid-miles.one': 'நீங்கள் {miles} HelloMile பெற்றீர்கள்.',
+  'notice.paid-miles.other': 'நீங்கள் {miles} HelloMiles பெற்றீர்கள்.',
   'notice.helloid-declined': 'அடையாளச் சரிபார்ப்பு அங்கீகரிக்கப்படவில்லை',
   'notice.helloid-declined-text': 'HelloID-ஆல் உங்கள் அடையாள அட்டையைச் சரிபார்க்க முடியவில்லை. காரணத்தை உங்கள் கணக்குப் பக்கத்தில் பார்த்து, மீண்டும் முயற்சிக்கவும்.',
   'notice.helloid-approved': 'அடையாளம் சரிபார்க்கப்பட்டது',

@@ -25,6 +25,7 @@ export default {
   'notice.timetable-text': 'Jadual waktu telah berubah. Lihat halaman acara untuk yang terkini.',
   'notice.paid': 'Bayaran disahkan',
   'notice.paid-text': 'Bayaran anda telah disahkan. Jumpa di sana.',
+  'notice.paid-miles.other': 'Anda memperoleh {miles} HelloMiles.',
   'notice.helloid-declined': 'Semakan ID tidak diluluskan',
   'notice.helloid-declined-text': 'HelloID tidak dapat mengesahkan ID anda. Lihat sebabnya di halaman akaun anda, dan cuba lagi.',
   'notice.helloid-approved': 'ID disahkan',

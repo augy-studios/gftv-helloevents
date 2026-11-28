@@ -49,7 +49,7 @@ import { reminderHoursFrom } from './users.js';
 import { isReleased, datesAnnounced, storedLocations, storedMeals, storedTimetable } from './event-rules.js';
 import { whenText, endText, placeText, countryText, untilText, startDateText, startTimeText } from './event-text.js';
 import { embedImageUrl } from './covers.js';
-import { botLocale, translator, joinList, DEFAULT_LOCALE } from './bot-text.js';
+import { botLocale, translator, joinList, intlTag, DEFAULT_LOCALE } from './bot-text.js';
 import { withLocaleColumn, localeSelect } from './locale-column.js';
 import { errorDetail } from './http.js';
 
@@ -94,8 +94,9 @@ export async function settle() {
 // notification's body (when and where, on one line); details are the date,
 // time and place, each on a line of its own in the Telegram message, with
 // the cover picture (image, a JPEG address, or null) under the link.
-// locale: the language to write it in (bot-text.js).
-export function noticeFor(kind, row, locale = DEFAULT_LOCALE) {
+// locale: the language to write it in (bot-text.js). miles: for "paid", the
+// HelloMiles the ticket earned (said only when more than 0).
+export function noticeFor(kind, row, locale = DEFAULT_LOCALE, { miles = 0 } = {}) {
   const say = translator(locale);
   const url = `${siteUrl()}/e/${row.slug}`;
   const lines = [whenText(row, locale), placeText(row, locale)].filter(Boolean);
@@ -115,7 +116,11 @@ export function noticeFor(kind, row, locale = DEFAULT_LOCALE) {
     return { ...notice, heading: say('notice.timetable'), lines: [message], intro: message, tag: `event-${row.slug}` };
   }
   if (kind === 'paid') {
-    const message = say('notice.paid-text');
+    let message = say('notice.paid-text');
+    if (Number.isInteger(miles) && miles > 0) {
+      const earned = say('notice.paid-miles', { count: miles, miles: new Intl.NumberFormat(intlTag(locale)).format(miles) });
+      message = `${message} ${earned}`;
+    }
     return { ...notice, heading: say('notice.paid'), lines: [message], intro: message, tag: `paid-${row.slug}` };
   }
   return { ...notice, heading: say('notice.new'), tag: `new-${row.slug}` };
@@ -124,9 +129,14 @@ export function noticeFor(kind, row, locale = DEFAULT_LOCALE) {
 // Tells one person an editor confirmed their payment (migrations/016), by
 // push and, when they asked for notices on Telegram, there. Sent whatever
 // their notice choices, as they are waiting for it; an account that is not
-// active hears nothing. row: the event, with what noticeFor reads.
-export async function sendPaymentConfirmed(row, accountId) {
-  return deliverToOne(accountId, (locale) => noticeFor('paid', row, locale));
+// active hears nothing. row: the event, with what noticeFor reads. miles:
+// the HelloMiles the ticket earned (awardSpend), or null when not known.
+export async function sendPaymentConfirmed(row, accountId, miles = null) {
+  let earned = 0;
+  if (Number.isInteger(miles)) {
+    earned = miles;
+  }
+  return deliverToOne(accountId, (locale) => noticeFor('paid', row, locale, { miles: earned }));
 }
 
 // Tells one person GFTV's admins decided their HelloID check
