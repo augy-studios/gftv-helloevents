@@ -19,7 +19,8 @@ Web Push.
   organisers' device, or by location.
 - **HelloMiles.** HelloEvents' own points, which never expire: earned for 2FA methods, ID checks,
   every S$1 paid for a ticket and checking in at free events, and spent at checkout where the
-  organisers allow it (100 HelloMiles = S$1, other currencies through SGD).
+  organisers allow it (5 earned per S$1 paid and 100 HelloMiles = S$1 off, unless an admin sets
+  an event's own rates; other currencies through SGD).
 - **Accounts.** Staff accounts shared with gftv.asia, and public sign-up. 2FA with an authenticator
   app or passkeys, then backup codes, Telegram codes and email codes.
 - **Notices.** Web Push, Telegram and email, for changes, reminders and new events, plus alerts to

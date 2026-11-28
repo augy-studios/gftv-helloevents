@@ -808,7 +808,7 @@
                 <!-- HelloMiles (migrations/030): paying part of a ticket with them,
                      and what checking in at a free event earns. -->
                 <div class="tab-panel editor-panel" role="tabpanel" id="epanel-miles" aria-labelledby="etab-miles" hidden>
-                    <p class="muted small" data-i18n="manage.miles-lede">HelloMiles are HelloEvents' points. People earn them for setting up 2FA, verifying their ID, every S$1 they pay for a ticket, and checking in at free events. 100 HelloMiles are worth S$1, and they never expire.</p>
+                    <p class="muted small" data-i18n="manage.miles-lede">HelloMiles are HelloEvents' points. People earn them for setting up 2FA, verifying their ID, every S$1 they pay for a ticket, and checking in at free events. 100 HelloMiles are usually worth S$1 (admins can set an event's own rates below), and they never expire.</p>
                     <fieldset>
                         <legend data-i18n="manage.section.miles-offset">Paying with HelloMiles</legend>
                         <p class="field-hint" id="milesOffsetFreeNote" data-i18n="manage.miles-offset-free">Only a paid event's tickets can be paid with HelloMiles.</p>
@@ -829,6 +829,22 @@
                             <span data-i18n="manage.field.milesCheckin">HelloMiles for each person checked in</span>
                             <input id="f-milesCheckin" name="milesCheckin" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="100">
                             <span class="field-hint" data-i18n="manage.miles-checkin-hint">From 0 to 1,000. Given when someone is checked in, however it happens, and taken back if the check-in is undone. Nobody earns them just for RSVPing.</span>
+                        </label>
+                    </fieldset>
+                    <!-- The event's own rates (migrations/031): admins only; editors
+                         see them. -->
+                    <fieldset id="milesRatesFields">
+                        <legend data-i18n="manage.section.miles-rates">HelloMiles rates</legend>
+                        <p class="field-hint" id="milesRatesAdminOnly" hidden data-i18n="manage.miles-rates-admin-only">Only admins can change these.</p>
+                        <label class="field" id="milesEarnRateField">
+                            <span data-i18n="manage.field.milesEarnRate">HelloMiles earned for each S$1 paid</span>
+                            <input id="f-milesEarnRate" name="milesEarnRate" type="number" min="0" max="10" step="0.5" inputmode="decimal" placeholder="5">
+                            <span class="field-hint" data-i18n="manage.miles-earn-rate-hint">From 0 to 10, in steps of 0.5 (usually 5). 0 earns nothing. A ticket keeps the rate it had when it was marked Paid.</span>
+                        </label>
+                        <label class="field">
+                            <span data-i18n="manage.field.milesRedeemRate">HelloMiles for S$1 off a ticket</span>
+                            <input id="f-milesRedeemRate" name="milesRedeemRate" type="number" min="1" max="100" step="1" inputmode="numeric" placeholder="100">
+                            <span class="field-hint" id="milesRedeemRateHint" data-i18n="manage.miles-redeem-rate-hint">From 1 to 100 (usually 100). Fewer makes each HelloMile worth more here. Tickets already checked out keep what was taken off.</span>
                         </label>
                     </fieldset>
                 </div>

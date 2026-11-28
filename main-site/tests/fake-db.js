@@ -40,7 +40,7 @@ const DEFAULTS = {
     cover_source_image_id: null, cover_crop: null,
     id_check_providers: [], id_check_door: false, self_checkin_on: false,
     entry_qr_mode: 'off', entry_qr_audience: 'all', entry_qr_show: 'always', entry_qr_hours: null,
-    miles_offset_on: false, miles_offset_max: 10, miles_checkin: 100,
+    miles_offset_on: false, miles_offset_max: 10, miles_checkin: 100, miles_earn_rate: 5, miles_redeem_rate: 100,
     self_checkin_methods: ['qr'], checkin_lat: null, checkin_lng: null, checkin_radius: 100,
   }),
   gftvevents_attendees: () => ({
@@ -48,7 +48,7 @@ const DEFAULTS = {
     payment_method: null, payment_status: 'none', payment_tier: null, payment_items: null, payment_amount: null, payment_currency: null,
     payment_reference: null, payment_proof_path: null, payment_submitted_at: null, paid_at: null, paid_by: null, organisers_told_at: null,
     checked_in_at: null, checked_in_by: null, checked_in_how: null, id_door_checked_at: null, id_door_checked_by: null,
-    payment_miles: null, payment_miles_offset: null,
+    payment_miles: null, payment_miles_offset: null, payment_miles_earn_rate: null,
   }),
   gftvevents_volunteers: () => ({ confirmed_by: null }),
   gftvevents_event_editors: () => ({ added_by: null, created_at: now() }),

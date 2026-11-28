@@ -1,9 +1,11 @@
 // HelloMiles (migrations/030): HelloEvents' own points. They never expire.
 //
 // One HelloMile is worth S$0.01 when spent (MILES_PER_SGD = 100 a dollar,
-// the same as KrisShop's 100 KrisFlyer miles to S$1). Everything is pegged
-// to SGD: an amount in another currency is converted at the day's rate
-// (fx.js), so they work the same whatever an event is priced in.
+// the same as KrisShop's 100 KrisFlyer miles to S$1), unless an admin sets
+// an event's own redemption rate (migrations/031, 1 to 100 HelloMiles for
+// S$1 off its tickets). Everything is pegged to SGD: an amount in another
+// currency is converted at the day's rate (fx.js), so they work the same
+// whatever an event is priced in.
 //
 // Earned, each a row of gftvevents_miles by source:
 //   factor:totp | factor:passkey | factor:telegram | factor:email
@@ -11,9 +13,14 @@
 //     once 2FA is on (only then are they a second step). Removing a method
 //     keeps them; adding it again earns nothing more.
 //   id_check        ID_CHECK_MILES, once, for passing any ID check.
-//   spend:<event>   1 for every whole S$1 actually paid for the ticket (not
-//                   the part HelloMiles took off), once an organiser marks
-//                   it Paid; gone again if Paid is unticked or the RSVP goes.
+//   spend:<event>   the event's earn rate (5 unless an admin sets 0 to 10,
+//                   migrations/031; 1 for tickets paid before that) for
+//                   every S$1 actually paid for the ticket (not the part
+//                   HelloMiles took off), rounded down, once an organiser
+//                   marks it Paid; gone again if Paid is unticked or the RSVP
+//                   goes. The rate is kept with the ticket when it is marked
+//                   Paid (payment_miles_earn_rate), so a later change to the
+//                   event's rate does not change it.
 //   checkin:<event> what a free event's organisers set (0 to
 //                   CHECKIN_MILES_MAX), for being checked in; gone again if
 //                   the check-in is undone.
@@ -32,10 +39,14 @@ import { database, TABLES } from './supabase.js';
 import { loadAccount } from './users.js';
 import { methodsFor, hasSecondFactor } from './factors.js';
 import { rateFor, currencyDigits } from './fx.js';
-import { MILES_PER_SGD, FACTOR_MILES, ID_CHECK_MILES, checkinMilesOf, offsetSettings, offsetFor, maxMilesFor } from './miles-rules.js';
+import { FACTOR_MILES, ID_CHECK_MILES, checkinMilesOf, offsetSettings, offsetFor, maxMilesFor, earnRateOf, ticketEarnRateOf, earnedFor } from './miles-rules.js';
 import { milesOffsetOf, storedTiers, tierCurrency, ONLINE_METHODS } from './event-rules.js';
 
-export { MILES_PER_SGD, FACTOR_MILES, ID_CHECK_MILES, CHECKIN_MILES_DEFAULT, CHECKIN_MILES_MAX, OFFSET_MAX_DEFAULT, OFFSET_MAX_LIMIT, checkinMilesOf, offsetSettings, offsetFor, maxMilesFor } from './miles-rules.js';
+export {
+  MILES_PER_SGD, FACTOR_MILES, ID_CHECK_MILES, CHECKIN_MILES_DEFAULT, CHECKIN_MILES_MAX, OFFSET_MAX_DEFAULT, OFFSET_MAX_LIMIT,
+  REDEEM_RATE_MIN, REDEEM_RATE_MAX, EARN_RATE_DEFAULT, LEGACY_EARN_RATE, EARN_RATE_MAX,
+  checkinMilesOf, offsetSettings, offsetFor, maxMilesFor, redeemRateOf, earnRateOf, ticketEarnRateOf, earnedFor,
+} from './miles-rules.js';
 
 // More than anyone could hold, to keep a sent number sane.
 const MILES_WANTED_LIMIT = 100_000_000;
@@ -177,7 +188,8 @@ async function spendRow(accountId, eventId) {
   return data;
 }
 
-// The HelloMiles a ticket marked Paid earns: 1 for every whole S$1 paid.
+// The HelloMiles a ticket marked Paid earns: its earn rate (kept with it
+// when it was marked Paid, paidColumns) for every S$1 paid, rounded down.
 // stored: the attendee row's payment columns. existing: the spend row
 // already there (undefined to look it up). When the rates cannot be
 // reached, nothing changes, and syncMiles tries again later.
@@ -200,7 +212,7 @@ export async function awardSpend(accountId, eventId, stored, existing = undefine
   if (rate === null) {
     return;
   }
-  const miles = Math.floor(basis.cash / rate + 1e-9);
+  const miles = earnedFor(basis.cash / rate, ticketEarnRateOf(stored));
   const source = `spend:${eventId}`;
   if (miles <= 0) {
     if (row) {
@@ -226,7 +238,7 @@ export async function revokeSpend(accountId, eventId) {
 async function syncSpend(userId) {
   const { data, error } = await database()
     .from(TABLES.attendees)
-    .select('event_id, payment_status, payment_amount, payment_currency, payment_miles_offset')
+    .select('event_id, payment_status, payment_amount, payment_currency, payment_miles_offset, payment_miles_earn_rate')
     .eq('user_id', userId)
     .eq('payment_status', 'paid');
   if (error) {
@@ -309,7 +321,7 @@ export async function checkoutMiles(row, accountId, stored) {
   if (stored && Number.isInteger(stored.payment_miles)) {
     spent = stored.payment_miles;
   }
-  return { balance: balanceOf(rows), accepted: settings.on, maxSgd: settings.maxSgd, mileSgd: 1 / MILES_PER_SGD, rates, spent };
+  return { balance: balanceOf(rows), accepted: settings.on, maxSgd: settings.maxSgd, mileSgd: 1 / settings.milesPerSgd, rates, spent };
 }
 
 // The HelloMiles a checkout asks to use: a whole number, 0 for none, or
@@ -352,8 +364,8 @@ export async function redeemForTicket(row, accountId, columns, wanted) {
   // Anything earned and not given yet counts, as it does on the page.
   await syncMiles(accountId);
   const balance = balanceOf(await milesRows(accountId));
-  const miles = Math.min(wanted, maxMilesFor(amount, rate, settings.maxSgd, balance));
-  const offset = offsetFor(miles, rate, amount, settings.maxSgd, currency);
+  const miles = Math.min(wanted, maxMilesFor(amount, rate, settings.maxSgd, balance, settings.milesPerSgd));
+  const offset = offsetFor(miles, rate, amount, settings.maxSgd, currency, settings.milesPerSgd);
   if (miles <= 0 || offset <= 0) {
     return { ok: false, error: 'miles_not_enough' };
   }
@@ -367,8 +379,7 @@ export async function redeemForTicket(row, accountId, columns, wanted) {
   const next = { ...columns, payment_miles: miles, payment_miles_offset: offset };
   // Nothing left to pay: there is nothing for an organiser to check.
   if (round2(amount - offset) <= 0) {
-    next.payment_status = 'paid';
-    next.paid_at = new Date().toISOString();
+    Object.assign(next, paidColumns(row));
   }
   return { ok: true, columns: next, spent: miles };
 }
@@ -392,6 +403,16 @@ export async function milesForLeaving(accountId, eventId) {
   await refundMiles(accountId, eventId);
   await revokeSpend(accountId, eventId);
   await revokeCheckin(accountId, eventId);
+}
+
+// The columns of a ticket being marked Paid: when, and the event's earn rate
+// then, which the ticket keeps (migrations/031). row needs miles_earn_rate.
+export function paidColumns(row, paidBy = undefined) {
+  const columns = { payment_status: 'paid', paid_at: new Date().toISOString(), payment_miles_earn_rate: earnRateOf(row) };
+  if (paidBy !== undefined) {
+    columns.paid_by = paidBy;
+  }
+  return columns;
 }
 
 // The columns that say a ticket has no HelloMiles on it.

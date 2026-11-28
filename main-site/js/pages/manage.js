@@ -75,6 +75,8 @@ const TEXT_FIELDS = [
   'entryQrMode', 'entryQrAudience', 'entryQrShow', 'entryQrHours',
   // The HelloMiles tab (migrations/030).
   'milesOffsetMax', 'milesCheckin',
+  // Its own rates, admins only (migrations/031).
+  'milesEarnRate', 'milesRedeemRate',
 ];
 const CHECK_FIELDS = ['datesHidden', 'addressAttendeesOnly', 'isOnline', 'priceHidden', 'tiersEnabled', 'rsvpOpen', 'fursuitersAsked', 'volunteersWanted', 'volunteerDiscountEnabled', 'crossBorder', 'lepakEnabled', 'idCheckDoor', 'milesOffsetOn'];
 
@@ -110,6 +112,8 @@ const BLANK = {
   milesOffsetOn: false,
   milesOffsetMax: '10',
   milesCheckin: '100',
+  milesEarnRate: '5',
+  milesRedeemRate: '100',
 };
 
 let currentUser = null;
@@ -572,13 +576,20 @@ function syncMiles(paid) {
   byId('milesOffsetFields').hidden = !paid;
   byId('milesOffsetMaxField').hidden = !byId('f-milesOffsetOn').checked;
   const max = Number(byId('f-milesOffsetMax').value);
+  // The HelloMiles that make S$1 off here (migrations/031), 100 unless set.
+  let perSgd = Number(byId('f-milesRedeemRate').value);
+  if (!Number.isInteger(perSgd) || perSgd < 1 || perSgd > 100) {
+    perSgd = 100;
+  }
   let hint = '';
   if (Number.isFinite(max) && max > 0) {
-    hint = translate('manage.miles-offset-max-hint', { miles: formatNumber(Math.round(max * 100)) });
+    hint = translate('manage.miles-offset-max-hint', { miles: formatNumber(Math.ceil(max * perSgd - 1e-9)) });
   }
   byId('milesOffsetMaxHint').textContent = hint;
   byId('milesCheckinPaidNote').hidden = free;
   byId('milesCheckinField').hidden = !free;
+  // The rates are for what tickets earn and what HelloMiles take off them.
+  byId('milesRatesFields').hidden = !paid;
 }
 
 function formatNumber(value) {
@@ -722,7 +733,7 @@ function savesOnChange(element) {
 const DRAFT_CARDS = '.tier-edit-card, .room-row, .timetable-item-card';
 
 form.addEventListener('change', (event) => {
-  if (['f-priceType', 'f-isOnline', 'f-tiersEnabled', 'f-kind', 'f-volunteerDiscountEnabled', 'f-volunteerDiscountType', 'f-timetableView', 'f-externalUrlLabel', 'f-lepakEnabled', 'f-status', 'f-milesOffsetOn', 'f-milesOffsetMax'].includes(event.target.id)
+  if (['f-priceType', 'f-isOnline', 'f-tiersEnabled', 'f-kind', 'f-volunteerDiscountEnabled', 'f-volunteerDiscountType', 'f-timetableView', 'f-externalUrlLabel', 'f-lepakEnabled', 'f-status', 'f-milesOffsetOn', 'f-milesOffsetMax', 'f-milesRedeemRate'].includes(event.target.id)
     || event.target.hasAttribute('data-payment-method')) {
     syncDependent();
   }
@@ -2003,6 +2014,11 @@ async function start() {
   byId('f-publishLocal').disabled = eventEditorOnly;
   // An event's own editors are an admin's to choose.
   byId('etab-editors').hidden = currentUser.role !== 'admin';
+  // So are its HelloMiles rates (migrations/031); others see them.
+  const ratesLocked = currentUser.role !== 'admin';
+  byId('f-milesEarnRate').disabled = ratesLocked;
+  byId('f-milesRedeemRate').disabled = ratesLocked;
+  byId('milesRatesAdminOnly').hidden = !ratesLocked;
   editorTabs.refresh();
   fillCurrencyList(byId('currencyList'));
   // The open tab is kept out of the address bar: a link such as

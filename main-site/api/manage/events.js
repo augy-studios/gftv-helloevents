@@ -47,7 +47,7 @@ import { deletePaymentFiles, proofPaths, registrationPhotoPaths } from '../_lib/
 import { editableEventIds } from '../_lib/event-editors.js';
 import { background, queueEventChange, sendEventChangeWhenDue, sendPaymentConfirmed } from '../_lib/notify.js';
 import { alertPaymentConfirmed, queueAdminEventNotice, sendAdminEventWhenDue } from '../_lib/staff-alerts.js';
-import { awardSpend, revokeSpend, refundEventMiles, milesForLeaving } from '../_lib/miles.js';
+import { awardSpend, revokeSpend, refundEventMiles, milesForLeaving, paidColumns } from '../_lib/miles.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -364,6 +364,11 @@ async function saveEvent(request, response, body, user) {
     delete fields.status;
     delete fields.publish_at;
   }
+  // The event's HelloMiles rates are an admin's to set (migrations/031).
+  if (!isAdmin(user)) {
+    delete fields.miles_earn_rate;
+    delete fields.miles_redeem_rate;
+  }
   if (body.action === 'create') {
     return createEvent(request, response, fields, user, { numberSlug: !slugGiven(body.event) });
   }
@@ -585,13 +590,18 @@ async function confirmPayment(request, response, body, user) {
   }
   let columns;
   if (body.paid) {
-    columns = { payment_status: 'paid', paid_at: new Date().toISOString(), paid_by: user.id };
+    // The ticket keeps the event's earn rate from now (migrations/031).
+    columns = paidColumns(event, user.id);
+    if (stored.payment_status === 'paid') {
+      // Already paid: what it earns stays as it was.
+      delete columns.payment_miles_earn_rate;
+    }
   } else {
     let status = 'awaiting';
     if (stored.payment_reference) {
       status = 'submitted';
     }
-    columns = { payment_status: status, paid_at: null, paid_by: null };
+    columns = { payment_status: status, paid_at: null, paid_by: null, payment_miles_earn_rate: null };
   }
   const { error: saveError } = await database()
     .from(TABLES.attendees)
@@ -601,7 +611,8 @@ async function confirmPayment(request, response, body, user) {
   if (saveError) {
     throw saveError;
   }
-  // 1 HelloMile for each S$1 paid (migrations/030), or taken back.
+  // The ticket's earn rate for each S$1 paid (migrations/030, 031), or
+  // taken back.
   if (body.paid) {
     await awardSpend(match.user_id, body.id, { ...stored, ...columns });
   } else {

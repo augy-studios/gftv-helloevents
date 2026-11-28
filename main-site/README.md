@@ -595,8 +595,12 @@ the functions with the service role key. No Supabase Auth, no request signing.
     confirmed email, once per account, ever (Telegram and email once 2FA is on, as only then are
     they a second step). Removing a method keeps them; adding it again earns nothing more.
   - **ID check**: 500, once, for passing HelloID, Didit or Veriff.
-  - **Spending**: 1 for every whole S$1 actually paid for a ticket (not the HelloMiles part), once
-    an editor ticks Paid; taken back if Paid is unticked or the RSVP goes.
+  - **Spending**: the event's earn rate (5 unless an admin sets 0 to 10 in steps of 0.5,
+    migrations/031) for every S$1 actually paid for a ticket (not the HelloMiles part), rounded
+    down, once an editor ticks Paid; taken back if Paid is unticked or the RSVP goes. The ticket
+    keeps the rate it had when it was ticked Paid (`payment_miles_earn_rate`), so changing the
+    event's rate later only changes tickets ticked after that; tickets paid before migrations/031
+    keep the 1 per S$1 they earned.
   - **Checking in at a free event**: what the edit form's **HelloMiles** tab sets (0 to 1,000, 100
     unless changed), however they are checked in; taken back if the check-in is undone.
   - Methods and checks from before HelloMiles, and tickets already marked Paid, are added the next
@@ -610,6 +614,12 @@ the functions with the service role key. No Supabase Auth, no request signing.
   deleted) or the ticket is switched to paying on the day. Editors see the HelloMiles and what they
   took off on the attendee list and in the CSV; the person sees their balance and history on the
   account page's **HelloMiles** tab (`js/account-miles.js`, `api/me/miles.js`).
+  **HelloMiles rates** (migrations/031), on the same tab for a paid event: the earn rate above,
+  and the redemption rate, how many HelloMiles make S$1 off a ticket at this event (1 to 100, 100
+  unless changed; fewer makes each worth more). Only admins change them (`api/manage/events.js`
+  drops them from anyone else's save); editors see them. A ticket already checked out keeps what
+  its HelloMiles took off. The event page says either rate when it is not the usual one, and the
+  checkout says the redemption rate. The account page's "worth" is at the usual 100.
 - **More ways to check yourself in** (migrations/030), on the check-in page's Self check-in tab,
   beside the changing QR code, after uwuHere's:
   - **Same wifi** (`js/wifi-checkin.js`, PeerJS 1.5.4 vendored in `js/vendor/peerjs.min.js`, MIT).
@@ -682,7 +692,9 @@ The Telegram bot (made with @BotFather) and Cloudflare Turnstile have their own 
    (`api/_lib/locale-column.js`). Run `030_hellomiles_checkin_methods.sql` before deploying
    HelloMiles and the new self check-in ways: the event pages, RSVPs, checkout, payments, the edit
    form and the check-in page read its columns and tables, and it adds the HelloMiles that 2FA
-   methods and ID checks people already have earn.
+   methods and ID checks people already have earn. Run `031_hellomiles_rates.sql` before
+   deploying the per-event HelloMiles rates: the event pages, checkout, payments and the edit form
+   read its columns. It sets every event to earn 5 per S$1.
    A migration is never edited after it has run; changes go in a new numbered file. 002 also
    creates the `gftvevents_covers` Storage bucket.
 2. **Environment variables.** In Vercel, set every name in `.env.example` (Production, and Preview

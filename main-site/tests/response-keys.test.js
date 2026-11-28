@@ -180,7 +180,7 @@ const DETAIL = [
   ...nest('volunteers', ['wanted', 'discount']), 'fursuitersAsked', 'idCheckProviders',
   ...nest('payment', ['checkout', 'methods']),
   // migrations/030: HelloMiles on tickets, and for checking in at a free event.
-  ...nest('miles', ['accepted', 'maxSgd', 'checkin']),
+  ...nest('miles', ['accepted', 'maxSgd', 'milesPerSgd', 'checkin', 'earnRate']),
   ...nest('lepak', ['offered', 'label', 'limit', 'left']),
   ...nest('contact', [...listOf('fields', ['id', 'type', 'label']), 'rule']),
   ...nest('registration', ['fields', 'currency']),
@@ -213,6 +213,8 @@ const EDITOR = [
   'idCheckProviders', 'idCheckDoor', 'entryQrMode', 'entryQrAudience', 'entryQrShow', 'entryQrHours',
   // migrations/030: the HelloMiles tab.
   'milesOffsetOn', 'milesOffsetMax', 'milesCheckin',
+  // migrations/031: its own rates.
+  'milesEarnRate', 'milesRedeemRate',
   'timetableView', ...listOf('timetableRooms', ['id', 'name', 'tag']),
   ...listOf('timetableItems', ['title', 'date', 'start', 'end', 'room', 'note']), 'staffNotes',
   'paymentMethods', 'paymentLink', 'paymentInstructions', 'paymentQrUrl', 'paymentProblems',

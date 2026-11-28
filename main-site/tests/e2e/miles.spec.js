@@ -1,9 +1,9 @@
-// HelloMiles (migrations/030) in the browser: the editor's HelloMiles tab,
+// HelloMiles (migrations/030, 031) in the browser: the editor's HelloMiles tab,
 // a member paying part of a ticket with them at checkout, and the account
 // page's HelloMiles tab.
 
 import { test, expect, serverOrigin, signInAsStaff, signInWithBackupCode, openSection } from './fixtures.js';
-import { EVENTS, STAFF, PASSKEY_MEMBER, BACKUP_CODES } from './seed.js';
+import { EVENTS, STAFF, ADMIN, PASSKEY_MEMBER, BACKUP_CODES } from './seed.js';
 
 const convention = EVENTS.convention;
 const furmeet = EVENTS.furmeet;
@@ -45,6 +45,13 @@ test('an editor lets HelloMiles pay part of a ticket; a member uses theirs at ch
   await page.locator('#f-milesOffsetMax').blur();
   await expect(status(page)).toHaveText(SAVED);
   await expect(page.locator('#milesOffsetMaxHint')).toHaveText('That is up to 500 HelloMiles per ticket.');
+  // The event's own rates (migrations/031) are an admin's: an editor sees them, greyed out.
+  await expect(page.locator('#milesRatesFields')).toBeVisible();
+  await expect(page.locator('#milesRatesAdminOnly')).toBeVisible();
+  await expect(page.locator('#f-milesEarnRate')).toHaveValue('5');
+  await expect(page.locator('#f-milesEarnRate')).toBeDisabled();
+  await expect(page.locator('#f-milesRedeemRate')).toHaveValue('100');
+  await expect(page.locator('#f-milesRedeemRate')).toBeDisabled();
 
   // The free event's page says what checking in earns (100 unless set).
   await page.goto(`/e/${furmeet.slug}`);
@@ -75,6 +82,32 @@ test('an editor lets HelloMiles pay part of a ticket; a member uses theirs at ch
   await expect(page.locator('#milesBalance')).toHaveText('0 HelloMiles');
   await expect(page.locator('#milesHistory .miles-what > span:first-child')).toHaveText([`Used on ${convention.title}`, 'Added a passkey']);
   await expect(page.locator('#milesHistory .miles-amount')).toHaveText(['-100', '+100']);
+});
+
+test('an admin sets an event\'s own HelloMiles rates, and its page says them', async ({ page }) => {
+  await page.goto('/login?next=/manage');
+  await signInAsStaff(page, ADMIN.username);
+  await page.waitForURL(`${serverOrigin()}/manage`);
+  await openEditor(page, convention.slug);
+  await openSection(page, 'HelloMiles');
+  await expect(page.locator('#milesRatesAdminOnly')).toBeHidden();
+  await page.locator('#f-milesOffsetOn').check();
+  await page.locator('#f-milesOffsetMax').fill('5');
+  await page.locator('#f-milesOffsetMax').blur();
+  await expect(status(page)).toHaveText(SAVED);
+  await expect(page.locator('#f-milesRedeemRate')).toBeEnabled();
+  await page.locator('#f-milesRedeemRate').fill('20');
+  await page.locator('#f-milesRedeemRate').blur();
+  await expect(status(page)).toHaveText(SAVED);
+  // The cap's hint follows the rate: S$5 at 20 a dollar.
+  await expect(page.locator('#milesOffsetMaxHint')).toHaveText('That is up to 100 HelloMiles per ticket.');
+  await page.locator('#f-milesEarnRate').fill('2.5');
+  await page.locator('#f-milesEarnRate').blur();
+  await expect(status(page)).toHaveText(SAVED);
+
+  await page.goto(`/e/${convention.slug}`);
+  await expect(page.locator('#factMiles')).toContainText('Here, 20 HelloMiles are S$1 off.');
+  await expect(page.locator('#factMiles')).toContainText('Tickets earn 2.5 HelloMiles for each S$1 paid.');
 });
 
 test('an organiser turns on checking in by location at a spot; a member going checks in from the event page and earns HelloMiles', async ({ page, context }) => {

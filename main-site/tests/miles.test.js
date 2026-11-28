@@ -1,8 +1,10 @@
 // HelloMiles (migrations/030) and self check-in by location, end to end
 // against the in-memory database: earning for 2FA methods and ID checks once
 // (including what people had from before), for tickets marked Paid (converted
-// through SGD) and for checking in at a free event; spending them at
-// checkout under the organisers' cap; and getting them back.
+// through SGD, at the event's earn rate) and for checking in at a free event;
+// spending them at checkout under the organisers' cap and the event's
+// redemption rate; and getting them back. migrations/031: the rates are set
+// per event, by admins only.
 
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -137,6 +139,34 @@ test('the HelloMiles tab saves its three settings, within their limits', () => {
   assert.equal('miles_offset_on' in rules.validateEvent(form).fields, false);
 });
 
+test('an event\'s own rates (migrations/031): 0 to 10 earned per S$1 in halves, 1 to 100 HelloMiles for S$1 off', () => {
+  const form = { title: 'Meet', kind: 'furmeet', description: 'A', descriptionZh: 'B', status: 'published', timezone: 'Asia/Singapore', startDate: '2030-01-01', priceType: 'paid', priceMin: '10', currency: 'SGD' };
+  const saved = rules.validateEvent({ ...form, milesEarnRate: '2.5', milesRedeemRate: '50' });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.fields.miles_earn_rate, 2.5);
+  assert.equal(saved.fields.miles_redeem_rate, 50);
+  assert.equal(rules.validateEvent({ ...form, milesEarnRate: '0' }).fields.miles_earn_rate, 0);
+  assert.equal(rules.validateEvent({ ...form, milesEarnRate: '1.2' }).field, 'milesEarnRate');
+  assert.equal(rules.validateEvent({ ...form, milesEarnRate: '10.5' }).field, 'milesEarnRate');
+  assert.equal(rules.validateEvent({ ...form, milesEarnRate: '' }).field, 'milesEarnRate');
+  assert.equal(rules.validateEvent({ ...form, milesRedeemRate: '0' }).field, 'milesRedeemRate');
+  assert.equal(rules.validateEvent({ ...form, milesRedeemRate: '101' }).field, 'milesRedeemRate');
+  assert.equal(rules.validateEvent({ ...form, milesRedeemRate: '20.5' }).field, 'milesRedeemRate');
+  // Unset or out of range when stored: the usual 5 and 100.
+  assert.equal(miles.earnRateOf({}), 5);
+  assert.equal(miles.redeemRateOf({}), 100);
+  assert.equal(miles.redeemRateOf({ miles_redeem_rate: 20 }), 20);
+  // A ticket paid before migrations/031 keeps 1 a dollar.
+  assert.equal(miles.ticketEarnRateOf({ payment_miles_earn_rate: null }), 1);
+  assert.equal(miles.ticketEarnRateOf({ payment_miles_earn_rate: 2.5 }), 2.5);
+  // 2.5 a dollar on S$7.30: 18.25, rounded down.
+  assert.equal(miles.earnedFor(7.3, 2.5), 18);
+  // 20 HelloMiles for S$1 off: S$10 off a S$40 ticket takes 200 of them.
+  assert.equal(miles.maxMilesFor(40, 1, 10, 5000, 20), 200);
+  assert.equal(miles.offsetFor(200, 1, 40, 10, 'SGD', 20), 10);
+  assert.equal(miles.offsetFor(50, 1, 40, 10, 'SGD', 20), 2.5);
+});
+
 test('a position counts within the radius plus up to 100 m of the phone\'s own accuracy', () => {
   const row = { checkin_lat: SPOT.lat, checkin_lng: SPOT.lng, checkin_radius: 100 };
   assert.equal(checkinRules.locationCheck(row, { ...SPOT, accuracy: 10 }).ok, true);
@@ -182,7 +212,7 @@ test('2FA methods and an ID check earn once each, backdated, and keep their Hell
   assert.equal((await fox.call(myMiles)).json.balance, 600);
 });
 
-test('a ticket marked Paid earns 1 HelloMile per S$1, converted from other currencies, and loses it when unticked', async () => {
+test('a ticket marked Paid earns 5 HelloMiles per S$1, converted from other currencies, and loses it when unticked', async () => {
   const sgd = addEvent({ miles_offset_on: false });
   const myr = addEvent({ slug: 'kl-con', title: 'KL Con', currency: 'MYR', price_min: 70, miles_offset_on: false });
   const buyer = await signedIn('buyer');
@@ -192,12 +222,12 @@ test('a ticket marked Paid earns 1 HelloMile per S$1, converted from other curre
   const confirm = (event, paid) => editor.call(manage, { method: 'POST', body: { action: 'payment-confirm', id: event.id, username: 'buyer', staff: true, paid } });
 
   assert.equal((await confirm(sgd, true)).status, 200);
-  assert.equal(ledger('buyer').find((row) => row.source === `spend:${sgd.id}`).amount, 40);
+  assert.equal(ledger('buyer').find((row) => row.source === `spend:${sgd.id}`).amount, 200);
   // RM70 at RM3.50 a dollar is S$20.
   await confirm(myr, true);
-  assert.equal(ledger('buyer').find((row) => row.source === `spend:${myr.id}`).amount, 20);
+  assert.equal(ledger('buyer').find((row) => row.source === `spend:${myr.id}`).amount, 100);
   const answer = await buyer.call(myMiles);
-  assert.equal(answer.json.balance, 100 + 40 + 20);
+  assert.equal(answer.json.balance, 100 + 200 + 100);
   assert.ok(answer.json.history.some((row) => row.kind === 'spend' && row.event.slug === 'kl-con'));
 
   // Unticked: gone again.
@@ -205,7 +235,7 @@ test('a ticket marked Paid earns 1 HelloMile per S$1, converted from other curre
   assert.equal(ledger('buyer').some((row) => row.source === `spend:${sgd.id}`), false);
 });
 
-test('tickets already marked Paid before HelloMiles earn theirs when the account opens', async () => {
+test('tickets already marked Paid before HelloMiles earn theirs when the account opens, at the 1 a dollar of then', async () => {
   const event = addEvent({ miles_offset_on: false });
   const buyer = await signedIn('buyer');
   await buyer.call(rsvp, { method: 'POST', body: { slug: 'paid-con', going: true, payment: { method: 'link' } } });
@@ -213,6 +243,61 @@ test('tickets already marked Paid before HelloMiles earn theirs when the account
   row.payment_status = 'paid';
   assert.equal(ledger('buyer').some((each) => each.source.startsWith('spend:')), false);
   assert.equal((await buyer.call(myMiles)).json.balance, 140);
+});
+
+test('only admins change an event\'s rates; editors\' saves keep what is stored', async () => {
+  const event = addEvent({ miles_offset_on: false });
+  const editor = await signedIn('editor', { is_editor: true });
+  const admin = await signedIn('admin', { is_editor: true, is_admin: true });
+  const form = (await editor.call(manage, { query: { id: event.id } })).json.event;
+  assert.equal(form.milesEarnRate, '5');
+  assert.equal(form.milesRedeemRate, '100');
+  const row = db.table('gftvevents_events').find((each) => each.id === event.id);
+
+  const edited = await editor.call(manage, { method: 'POST', body: { action: 'update', id: event.id, event: { ...form, milesEarnRate: '10', milesRedeemRate: '1' } } });
+  assert.equal(edited.status, 200, JSON.stringify(edited.json));
+  assert.equal(row.miles_earn_rate, 5);
+  assert.equal(row.miles_redeem_rate, 100);
+
+  const saved = await admin.call(manage, { method: 'POST', body: { action: 'update', id: event.id, event: { ...form, milesEarnRate: '2', milesRedeemRate: '50' } } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.equal(row.miles_earn_rate, 2);
+  assert.equal(row.miles_redeem_rate, 50);
+  assert.equal(saved.json.event.milesEarnRate, '2');
+  // Out of range is refused, even for an admin.
+  const bad = await admin.call(manage, { method: 'POST', body: { action: 'update', id: event.id, event: { ...form, milesRedeemRate: '500' } } });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json.field, 'milesRedeemRate');
+});
+
+test('a ticket keeps the earn rate it was marked Paid at; unticking and ticking again takes the new one', async () => {
+  const event = addEvent({ miles_offset_on: false, miles_earn_rate: 2 });
+  const buyer = await signedIn('buyer');
+  const editor = await signedIn('editor', { is_editor: true });
+  await buyer.call(rsvp, { method: 'POST', body: { slug: 'paid-con', going: true, payment: { method: 'link' } } });
+  const confirm = (paid) => editor.call(manage, { method: 'POST', body: { action: 'payment-confirm', id: event.id, username: 'buyer', staff: true, paid } });
+  const spend = () => ledger('buyer').find((row) => row.source === `spend:${event.id}`);
+  const ticket = db.table('gftvevents_attendees').find((each) => each.event_id === event.id);
+
+  await confirm(true);
+  assert.equal(ticket.payment_miles_earn_rate, 2);
+  assert.equal(spend().amount, 80);
+  // The rate changes: what the ticket earned stays, even after a sync or ticking Paid again.
+  db.table('gftvevents_events').find((each) => each.id === event.id).miles_earn_rate = 10;
+  await buyer.call(myMiles);
+  await confirm(true);
+  assert.equal(ticket.payment_miles_earn_rate, 2);
+  assert.equal(spend().amount, 80);
+  // Unticked and ticked again: the rate of now.
+  await confirm(false);
+  assert.equal(ticket.payment_miles_earn_rate, null);
+  await confirm(true);
+  assert.equal(spend().amount, 400);
+  // An earn rate of 0 earns nothing.
+  db.table('gftvevents_events').find((each) => each.id === event.id).miles_earn_rate = 0;
+  await confirm(false);
+  await confirm(true);
+  assert.equal(spend(), undefined);
 });
 
 // ---------------------------------------------------------------------------
@@ -248,14 +333,14 @@ test('HelloMiles take up to the cap off a ticket at checkout, and come back when
   assert.equal(view.viewer.payment.miles, 1000);
   assert.equal(view.viewer.payment.milesOffset, 10);
 
-  // The organisers see it, and Paid earns on the S$30 actually paid.
+  // The organisers see it, and Paid earns on the S$30 actually paid, 5 a dollar.
   const list = (await editor.call(manage, { query: { id: event.id } })).json.attendees;
   assert.equal(list[0].payment.miles, 1000);
   assert.equal(list[0].payment.milesOffset, 10);
   await editor.call(manage, { method: 'POST', body: { action: 'payment-confirm', id: event.id, username: 'buyer', staff: true, paid: true } });
-  assert.equal(ledger('buyer').find((each) => each.source === `spend:${event.id}`).amount, 30);
+  assert.equal(ledger('buyer').find((each) => each.source === `spend:${event.id}`).amount, 150);
 
-  // Taken back: the 1000 come back, and the 30 earned go.
+  // Taken back: the 1000 come back, and the 150 earned go.
   await buyer.call(rsvp, { method: 'POST', body: { slug: 'paid-con', going: false } });
   assert.equal(ledger('buyer').some((each) => each.source === `redeem:${event.id}` || each.source === `spend:${event.id}`), false);
   assert.equal((await buyer.call(myMiles)).json.balance, 2000);
@@ -282,7 +367,27 @@ test('HelloMiles need the organisers to take them, enough of them, and come back
   assert.equal(switched.json.checkout.miles.balance, 100);
 });
 
-test('a ticket HelloMiles cover whole is paid at once', async () => {
+test('an event\'s redemption rate sets what HelloMiles take off, shown at checkout and on the event page', async () => {
+  const event = addEvent({ miles_redeem_rate: 20, miles_earn_rate: 1 });
+  const buyer = await signedIn('buyer');
+  give('buyer', 900);
+  const view = (await buyer.call(checkout, { query: { slug: 'paid-con' } })).json.checkout;
+  assert.equal(view.miles.mileSgd, 0.05);
+  // S$10 cap at 20 a dollar: 200 of their 1000.
+  const reserved = await buyer.call(rsvp, { method: 'POST', body: { slug: 'paid-con', going: true, payment: { method: 'link', miles: 5000 } } });
+  assert.equal(reserved.status, 200, JSON.stringify(reserved.json));
+  assert.deepEqual(reserved.json.event.miles, { accepted: true, maxSgd: 10, milesPerSgd: 20, checkin: 0, earnRate: 1 });
+  const row = db.table('gftvevents_attendees').find((each) => each.event_id === event.id);
+  assert.equal(row.payment_miles, 200);
+  assert.equal(row.payment_miles_offset, 10);
+  // A later change of rate leaves what was taken off.
+  db.table('gftvevents_events').find((each) => each.id === event.id).miles_redeem_rate = 100;
+  const after = (await buyer.call(checkout, { query: { slug: 'paid-con' } })).json.checkout;
+  assert.equal(after.viewer.payment.milesOffset, 10);
+  assert.equal(after.viewer.payment.miles, 200);
+});
+
+test('a ticket HelloMiles cover whole is paid at once, keeping the event\'s earn rate', async () => {
   const event = addEvent({ price_min: 5 });
   const buyer = await signedIn('buyer');
   give('buyer', 900);
@@ -291,6 +396,7 @@ test('a ticket HelloMiles cover whole is paid at once', async () => {
   const row = db.table('gftvevents_attendees').find((each) => each.event_id === event.id);
   assert.equal(row.payment_miles, 500);
   assert.equal(row.payment_status, 'paid');
+  assert.equal(row.payment_miles_earn_rate, 5);
   assert.deepEqual(reserved.json.event.viewer.payment, { method: 'link', status: 'paid' });
 });
 
@@ -309,7 +415,7 @@ test('checking in by location at a free event earns its HelloMiles; too far is r
   const going = await fox.call(rsvp, { method: 'POST', body: { slug: 'free-meet', going: true } });
   assert.equal(going.status, 200, JSON.stringify(going.json));
   assert.deepEqual(going.json.event.viewer.selfCheckin, { methods: ['location'], wifiPeer: null });
-  assert.deepEqual(going.json.event.miles, { accepted: false, maxSgd: null, checkin: 250 });
+  assert.deepEqual(going.json.event.miles, { accepted: false, maxSgd: null, milesPerSgd: null, checkin: 250, earnRate: null });
 
   const far = await fox.call(selfCheckin, { method: 'POST', body: { slug: 'free-meet', position: { ...FAR, accuracy: 20 } } });
   assert.equal(far.status, 400);

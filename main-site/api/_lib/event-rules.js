@@ -864,9 +864,16 @@ function readCapacity(body, fields) {
 // off each ticket (milesOffsetMax, 0 to 10000, cents allowed), and the
 // HelloMiles a free event gives for being checked in (milesCheckin, a whole
 // number from 0 to 1000). Each is kept as stored when the form leaves it
-// out.
+// out. migrations/031 adds the event's own rates, which only admins change
+// (api/manage/events.js drops them for anyone else): milesEarnRate, the
+// HelloMiles a paid ticket earns for each S$1 paid (0 to 10, in steps of
+// 0.5, 5 unless set), and milesRedeemRate, the HelloMiles that make S$1 off a ticket (a
+// whole number from 1 to 100).
 export const MILES_OFFSET_MAX_LIMIT = 10000;
 export const MILES_CHECKIN_LIMIT = 1000;
+export const EARN_RATE_MAX = 10;
+export const REDEEM_RATE_MIN = 1;
+export const REDEEM_RATE_MAX = 100;
 
 function readMiles(body, fields) {
   if (body.milesOffsetOn !== undefined) {
@@ -885,6 +892,20 @@ function readMiles(body, fields) {
       return 'milesCheckin';
     }
     fields.miles_checkin = miles;
+  }
+  if (body.milesEarnRate !== undefined) {
+    const rate = Number(body.milesEarnRate);
+    if (body.milesEarnRate === '' || body.milesEarnRate === null || !Number.isFinite(rate) || rate < 0 || rate > EARN_RATE_MAX || !Number.isInteger(rate * 2)) {
+      return 'milesEarnRate';
+    }
+    fields.miles_earn_rate = rate;
+  }
+  if (body.milesRedeemRate !== undefined) {
+    const rate = Number(body.milesRedeemRate);
+    if (body.milesRedeemRate === '' || body.milesRedeemRate === null || !Number.isInteger(rate) || rate < REDEEM_RATE_MIN || rate > REDEEM_RATE_MAX) {
+      return 'milesRedeemRate';
+    }
+    fields.miles_redeem_rate = rate;
   }
   return null;
 }

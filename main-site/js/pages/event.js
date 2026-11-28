@@ -945,15 +945,29 @@ function drawTimetable(force = false) {
 }
 
 // HelloMiles (migrations/030): up to how much of a ticket they pay, or what
-// checking in at a free event earns.
+// checking in at a free event earns, and the event's own rates when they are
+// not the usual ones (migrations/031).
 function renderMilesFact() {
   const miles = event.miles;
   const parts = [];
+  const number = new Intl.NumberFormat(getLocale());
   if (miles && miles.accepted) {
     parts.push(translate('event.miles-accepted', { max: formatMoney(miles.maxSgd, 'SGD') }));
+    // An event's own redemption rate (migrations/031), when not the usual 100.
+    if (miles.milesPerSgd && miles.milesPerSgd !== 100) {
+      parts.push(translate('event.miles-redeem-rate', { miles: number.format(miles.milesPerSgd) }));
+    }
+  }
+  // What a paid ticket earns for each S$1 paid, when not the usual 5.
+  if (miles && typeof miles.earnRate === 'number' && miles.earnRate !== 5) {
+    if (miles.earnRate > 0) {
+      parts.push(translate('event.miles-earn-rate', { miles: number.format(miles.earnRate) }));
+    } else {
+      parts.push(translate('event.miles-earn-none'));
+    }
   }
   if (miles && miles.checkin > 0) {
-    parts.push(translate('event.miles-checkin', { miles: new Intl.NumberFormat(getLocale()).format(miles.checkin) }));
+    parts.push(translate('event.miles-checkin', { miles: number.format(miles.checkin) }));
   }
   byId('factMilesRow').hidden = parts.length === 0;
   byId('factMiles').textContent = parts.join(' ');

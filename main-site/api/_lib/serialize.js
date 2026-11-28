@@ -54,7 +54,7 @@ import { displayDescription } from './rich-text.js';
 import { storedContactFields, storedContactRule, storedContact, contactComplete } from '../../js/contact-fields.js';
 import { qrUrl } from './payments.js';
 import { eventIdProviders, idCheckPassed, idStanding } from './id-checks.js';
-import { offsetSettings, checkinMilesOf } from './miles-rules.js';
+import { offsetSettings, checkinMilesOf, earnRateOf, redeemRateOf } from './miles-rules.js';
 import { selfCheckinMethods, wifiPeerId } from './checkin.js';
 import { configuredRegistrationFields, storedAnswers, answersComplete, missingAccountDetails, ageOn } from '../../js/registration-fields.js';
 
@@ -1208,10 +1208,18 @@ function eventMilesView(row) {
     checkin = checkinMilesOf(row);
   }
   let maxSgd = null;
+  let milesPerSgd = null;
   if (settings.on) {
     maxSgd = settings.maxSgd;
+    milesPerSgd = settings.milesPerSgd;
   }
-  return { accepted: settings.on, maxSgd, checkin };
+  // What a paid ticket earns for each S$1 paid (migrations/031); null at a
+  // free event.
+  let earnRate = null;
+  if (row.price_type === 'paid') {
+    earnRate = earnRateOf(row);
+  }
+  return { accepted: settings.on, maxSgd, milesPerSgd, checkin, earnRate };
 }
 
 function hasCheckinSpot(row) {
@@ -1417,6 +1425,9 @@ export function managedEvent(row) {
     milesOffsetOn: row.miles_offset_on === true,
     milesOffsetMax: milesOffsetMaxText(row),
     milesCheckin: String(checkinMilesOf(row)),
+    // Its own rates, which only admins change (migrations/031).
+    milesEarnRate: String(earnRateOf(row)),
+    milesRedeemRate: String(redeemRateOf(row)),
     volunteerDiscountEnabled: row.volunteer_discount_enabled === true,
     volunteerDiscountFrom: emptyToBlank(row.volunteer_discount_from),
     volunteerDiscountType: volunteerDiscountType(row),

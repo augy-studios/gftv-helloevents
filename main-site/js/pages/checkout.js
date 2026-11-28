@@ -337,7 +337,8 @@ function renderMethods() {
   })));
 }
 
-// HelloMiles (migrations/030): 100 to S$1, other currencies through SGD at
+// HelloMiles (migrations/030): 100 to S$1 unless an admin set the event's
+// own rate (migrations/031, mileSgd), other currencies through SGD at
 // the rate the server sent; as many as reach the organisers' cap (or the
 // whole order), rounded down to what the currency writes, as the server
 // works it out (api/_lib/miles-rules.js).
@@ -349,6 +350,15 @@ function currencyDigits(currency) {
   }
 }
 
+// The HelloMiles that make S$1 off at this event.
+function milesPerSgd(miles) {
+  const perSgd = Math.round(1 / Number(miles.mileSgd));
+  if (!Number.isFinite(perSgd) || perSgd < 1) {
+    return 100;
+  }
+  return perSgd;
+}
+
 function milesOffer(amount) {
   const miles = checkout.miles;
   if (!miles || !miles.accepted || pickedMethod === 'onsite' || miles.balance <= 0 || amount <= 0) {
@@ -358,10 +368,11 @@ function milesOffer(amount) {
   if (!rate) {
     return { unavailable: true };
   }
+  const perSgd = milesPerSgd(miles);
   const reach = Math.min(amount, miles.maxSgd * rate);
-  const count = Math.max(0, Math.min(miles.balance, Math.ceil((reach / rate) * 100 - 1e-9)));
+  const count = Math.max(0, Math.min(miles.balance, Math.ceil((reach / rate) * perSgd - 1e-9)));
   const scale = 10 ** currencyDigits(orderCurrency());
-  const offset = Math.floor(Math.min(reach, (count / 100) * rate) * scale + 1e-9) / scale;
+  const offset = Math.floor(Math.min(reach, (count / perSgd) * rate) * scale + 1e-9) / scale;
   if (count <= 0 || offset <= 0) {
     return null;
   }
@@ -383,7 +394,7 @@ function renderMiles(amount) {
     return null;
   }
   step.hidden = false;
-  setText('milesBalance', translate('checkout.miles-balance', { miles: formatNumber(miles.balance), value: formatMoney(miles.balance / 100, 'SGD') }));
+  setText('milesBalance', translate('checkout.miles-balance', { miles: formatNumber(miles.balance), value: formatMoney(miles.balance / milesPerSgd(miles), 'SGD') }));
   const offer = milesOffer(amount);
   let usable = false;
   if (offer && offer.unavailable !== true) {
@@ -391,6 +402,10 @@ function renderMiles(amount) {
   }
   byId('milesUseRow').hidden = !usable;
   let note = translate('checkout.miles-note', { max: formatMoney(miles.maxSgd, 'SGD') });
+  // An event's own rate (migrations/031) is said, as it differs from 100.
+  if (milesPerSgd(miles) !== 100) {
+    note = `${note} ${translate('checkout.miles-rate', { miles: formatNumber(milesPerSgd(miles)) })}`;
+  }
   if (pickedMethod === 'onsite') {
     note = translate('checkout.miles-not-onsite');
   } else if (offer && offer.unavailable) {
