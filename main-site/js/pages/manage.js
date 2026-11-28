@@ -121,8 +121,9 @@ let currentUser = null;
 let events = [];
 let page = 0; // the list page shown, from 0
 // Which events the list shows, by status: 'published' (released or
-// scheduled), 'draft' or 'cancelled'. Each has its own pages.
-const LIST_STATUSES = ['published', 'draft', 'cancelled'];
+// scheduled, not yet over), 'draft', 'past' (published and over) or
+// 'cancelled'. Each has its own pages.
+const LIST_STATUSES = ['published', 'draft', 'past', 'cancelled'];
 let listStatus = 'published';
 let editing = null; // { id, slug } of the event in the form, or null for a new one
 let attendees = [];
@@ -195,9 +196,18 @@ function eventRow(row) {
   ]);
 }
 
+// Where a list row goes: a published event that is over goes under Past,
+// the rest under their status.
+function listGroup(row) {
+  if (row.status === 'published' && row.past) {
+    return 'past';
+  }
+  return row.status;
+}
+
 // The events with the status the list shows, newest change first.
 function listedEvents() {
-  return events.filter((row) => row.status === listStatus);
+  return events.filter((row) => listGroup(row) === listStatus);
 }
 
 function pageCount() {
@@ -210,7 +220,7 @@ function renderListStatus() {
     button.setAttribute('aria-pressed', String(button.dataset.listStatus === listStatus));
   }
   for (const status of LIST_STATUSES) {
-    const count = events.filter((row) => row.status === status).length;
+    const count = events.filter((row) => listGroup(row) === status).length;
     byId('listStatus').querySelector(`[data-list-count="${status}"]`).textContent = String(count);
   }
 }
@@ -2000,9 +2010,16 @@ async function start() {
     hideHash: true,
     onSelect(name) {
       // Back from the form: the list opens on the status of the event that
-      // was open, so a new draft is found under Drafts.
+      // was open, so a new draft is found under Drafts (and a finished one
+      // under Past, while its status is still the one listed).
       if (name === 'events' && editing) {
-        showListStatus(byId('f-status').value);
+        const status = byId('f-status').value;
+        const row = events.find((one) => one.id === editing.id);
+        if (row && row.status === status) {
+          showListStatus(listGroup(row));
+        } else {
+          showListStatus(status);
+        }
       }
       if (name === 'events' && listStale) {
         loadList().catch((error) => {

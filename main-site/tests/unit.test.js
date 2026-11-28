@@ -601,6 +601,20 @@ test('a public account can never manage events, whatever its row says', () => {
   assert.equal(users.secondFactorRequired({ kind: 'public' }), false);
 });
 
+test('a list row is past once a published event with announced dates has finished', () => {
+  const ended = { status: 'published', starts_at: '2026-01-01T10:00:00Z', ends_at: '2026-01-02T10:00:00Z', dates_hidden: false };
+  const later = Date.parse('2026-02-01T00:00:00Z');
+  assert.equal(ser.managedSummary(ended, later).past, true);
+  // Still on, or not started: not past.
+  assert.equal(ser.managedSummary(ended, Date.parse('2026-01-02T09:00:00Z')).past, false);
+  // No end: the start counts.
+  assert.equal(ser.managedSummary({ ...ended, ends_at: null }, Date.parse('2026-01-01T11:00:00Z')).past, true);
+  // Drafts and cancelled events keep their own place; hidden dates are never past.
+  assert.equal(ser.managedSummary({ ...ended, status: 'draft' }, later).past, false);
+  assert.equal(ser.managedSummary({ ...ended, status: 'cancelled' }, later).past, false);
+  assert.equal(ser.managedSummary({ ...ended, dates_hidden: true }, later).past, false);
+});
+
 test('the editor view round-trips the form fields, including staff notes', () => {
   const view = ser.managedEvent(row(), now);
   assert.equal(view.staffNotes, 'internal only');

@@ -189,7 +189,7 @@ async function listEvents(response, scope) {
   }
   let request = database()
     .from(TABLES.events)
-    .select(`id, slug, title, kind, status, publish_at, starts_at, dates_hidden, capacity, ${TABLES.fullAttendees}(count)`);
+    .select(`id, slug, title, kind, status, publish_at, starts_at, ends_at, dates_hidden, capacity, ${TABLES.fullAttendees}(count)`);
   if (scope !== null) {
     request = request.in('id', scope);
   }

@@ -199,7 +199,7 @@ const DETAIL = [
 const DETAIL_WITH_DISCOUNT = [...DETAIL, ...nest('volunteers.discount', ['type', 'value', 'currency', 'fromTitle', 'fromSlug'])];
 
 // /manage: a row of the event list, the edit form, an attendee.
-const SUMMARY = ['id', 'slug', 'title', 'kind', 'status', 'released', 'startsAt', 'datesHidden', 'going', 'capacity'];
+const SUMMARY = ['id', 'slug', 'title', 'kind', 'status', 'released', 'startsAt', 'datesHidden', 'past', 'going', 'capacity'];
 const EDITOR_LOCATION = ['label', 'customLabel', 'venueName', 'venueAddress', 'city', 'country', 'mapsUrl'];
 const EDITOR = [
   'id', 'slug', 'title', 'kind', 'status', 'datesHidden', 'timezone', 'capacity', 'summary', 'description',

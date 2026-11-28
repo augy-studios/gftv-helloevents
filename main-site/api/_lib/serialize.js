@@ -1282,12 +1282,18 @@ export function myRsvpView(row, now = Date.now()) {
 
 // An editor's list row: what the list on /manage shows (title, status, kind,
 // date or "to be announced", people going) and the id and slug its Edit
-// button and ?slug= link use.
+// button and ?slug= link use. past: a published event that has finished
+// (isOver), with its dates announced, as the public feed's Past has it; the
+// list shows those under Past.
 export function managedSummary(row, now = Date.now()) {
   // Released: not a draft, and either no release time or one already past.
   let released = false;
   if (row.status !== 'draft' && (!row.publish_at || new Date(row.publish_at).getTime() <= now)) {
     released = true;
+  }
+  let past = false;
+  if (row.status === 'published' && row.dates_hidden !== true && isOver(row, now)) {
+    past = true;
   }
   return {
     id: row.id,
@@ -1298,6 +1304,7 @@ export function managedSummary(row, now = Date.now()) {
     released,
     startsAt: emptyToNull(row.starts_at),
     datesHidden: row.dates_hidden === true,
+    past,
     going: goingCount(row),
     capacity: missingToNull(row.capacity),
   };
