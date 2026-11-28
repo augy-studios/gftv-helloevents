@@ -89,6 +89,66 @@ export async function proofPicture(file) {
   throw fail('proof_too_large');
 }
 
+// The picture on the clipboard of a paste, as a File, or null. Pasting into
+// a text field keeps its text: a picture there is taken only when the
+// clipboard has no text with it (an image copied from a web page often
+// carries its address as text too, and is then left alone in a field).
+export function pastedPicture(event) {
+  const data = event.clipboardData;
+  if (!data) {
+    return null;
+  }
+  const item = [...data.items].find((each) => {
+    if (each.kind !== 'file') {
+      return false;
+    }
+    return each.type.startsWith('image/');
+  });
+  if (!item) {
+    return null;
+  }
+  let inField = false;
+  if (event.target instanceof HTMLElement) {
+    inField = event.target.matches('input, textarea, select, [contenteditable="true"]');
+  }
+  if (inField && data.types.includes('text/plain')) {
+    return null;
+  }
+  return item.getAsFile();
+}
+
+// The picture on the clipboard, read on a button press (a phone has no
+// Ctrl+V), as a File, or null when there is none. Throws an Error whose code
+// is clipboard_denied when the browser will not let the page read it.
+export async function clipboardPicture() {
+  let items;
+  try {
+    items = await navigator.clipboard.read();
+  } catch {
+    throw fail('clipboard_denied');
+  }
+  for (const item of items) {
+    const type = item.types.find((each) => each.startsWith('image/'));
+    if (type) {
+      const blob = await item.getType(type);
+      let fileType = type;
+      if (blob.type) {
+        fileType = blob.type;
+      }
+      return new File([blob], 'pasted', { type: fileType });
+    }
+  }
+  return null;
+}
+
+// Whether clipboardPicture() can work in this browser.
+export function canReadClipboard() {
+  if (!navigator.clipboard) {
+    return false;
+  }
+  return typeof navigator.clipboard.read === 'function';
+}
+
 // A registration form photo, such as a con badge photo (migrations/024): a
 // WebP, its longest side at most 1200 px, stepped down until it fits.
 const PHOTO_SIDE = 1200;

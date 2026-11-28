@@ -20,7 +20,7 @@ import { api, post } from '../api.js';
 import { createElement, withBusy, errorText } from '../ui.js';
 import { iconNode } from '../icons.js';
 import { whenText, formatMoney, tierPriceText } from '../format.js';
-import { proofPicture } from '../picture-file.js';
+import { proofPicture, pastedPicture, clipboardPicture, canReadClipboard } from '../picture-file.js';
 import { startTours, checkTours } from '../tour.js';
 import { drawContactForm } from '../contact-form.js';
 import { drawRegistrationForm, registrationErrorText } from '../registration-form.js';
@@ -937,13 +937,10 @@ byId('upgradeBtn').addEventListener('click', () => {
   });
 });
 
-byId('payProof').addEventListener('change', async () => {
-  const file = byId('payProof').files[0];
-  byId('payProof').value = '';
+// A screenshot chosen, pasted, or read off the clipboard becomes the proof
+// to send.
+async function takeProof(file) {
   byId('reportError').textContent = '';
-  if (!file) {
-    return;
-  }
   try {
     proof = await proofPicture(file);
   } catch (error) {
@@ -951,6 +948,47 @@ byId('payProof').addEventListener('change', async () => {
     byId('reportError').textContent = errorText(error);
   }
   renderPayHow(checkout.viewer.payment);
+}
+
+byId('payProof').addEventListener('change', () => {
+  const file = byId('payProof').files[0];
+  byId('payProof').value = '';
+  byId('reportError').textContent = '';
+  if (file) {
+    takeProof(file);
+  }
+});
+
+// Ctrl+V (or Cmd+V) with a picture on the clipboard, anywhere on the page
+// while the report form shows, does what "Choose a screenshot" does with it.
+// Not while a dialog is open.
+document.addEventListener('paste', (event) => {
+  if (event.defaultPrevented || byId('payBox').hidden || byId('payHow').hidden) {
+    return;
+  }
+  if (document.querySelector('.modal-backdrop:not(.hidden)')) {
+    return;
+  }
+  const file = pastedPicture(event);
+  if (!file) {
+    return;
+  }
+  event.preventDefault();
+  byId('payProofPick').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  takeProof(file);
+});
+
+// The Paste button, for phones (no Ctrl+V there), where the browser can read
+// the clipboard.
+byId('payProofPaste').hidden = !canReadClipboard();
+byId('payProofPaste').addEventListener('click', () => {
+  withBusy(byId('payProofPaste'), byId('reportError'), async () => {
+    const file = await clipboardPicture();
+    if (!file) {
+      throw Object.assign(new Error('proof_clipboard_empty'), { code: 'proof_clipboard_empty' });
+    }
+    await takeProof(file);
+  });
 });
 
 byId('reportForm').addEventListener('submit', (submitted) => {

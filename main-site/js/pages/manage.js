@@ -46,6 +46,7 @@ import { setTiers, readTiers, startTiers, relabelTiers, addTier, syncTierPayment
 import { startOrganiser, syncOrganiser, relabelOrganiser } from '../manage-organiser.js';
 import { setTimetable, readTimetable, startTimetable, relabelTimetable, TIMETABLE_CHANGED } from '../manage-timetable.js';
 import { mealLabel } from '../format.js';
+import { pastedPicture } from '../picture-file.js';
 import { setContact, readContact, startContact, relabelContact, CONTACT_CHANGED } from '../manage-contact.js';
 import { setIdCheck, readIdCheck, startIdCheck, setOfferedIdWays, renderIdLists, idWayName } from '../manage-idcheck.js';
 import { startEntry, loadEntryCodes, relabelEntry } from '../manage-entry.js';
@@ -430,34 +431,6 @@ async function useAsCover(image, button) {
 byId('coverAdjust').addEventListener('click', () => {
   useAsCover(galleryImage(cover.sourceId), byId('coverAdjust'));
 });
-
-// The picture on the clipboard of a paste, as a File, or null. Pasting into
-// a text field keeps its text: a picture there is taken only when the
-// clipboard has no text with it (an image copied from a web page often
-// carries its address as text too, and is then left alone in a field).
-function pastedPicture(event) {
-  const data = event.clipboardData;
-  if (!data) {
-    return null;
-  }
-  const item = [...data.items].find((each) => {
-    if (each.kind !== 'file') {
-      return false;
-    }
-    return each.type.startsWith('image/');
-  });
-  if (!item) {
-    return null;
-  }
-  let inField = false;
-  if (event.target instanceof HTMLElement) {
-    inField = event.target.matches('input, textarea, select, [contenteditable="true"]');
-  }
-  if (inField && data.types.includes('text/plain')) {
-    return null;
-  }
-  return item.getAsFile();
-}
 
 // Ctrl+V (or Cmd+V) with a picture on the clipboard, anywhere in the open
 // form, does what "Add pictures" does with it. Basics opens, so the gallery

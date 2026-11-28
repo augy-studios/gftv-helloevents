@@ -73,6 +73,14 @@ test('an editor takes payment by QR code, a member pays and reports it, the edit
   expect(await page.locator('#payQr').evaluate((image) => image.naturalHeight > image.naturalWidth)).toBe(true);
   await expect(page.locator('#payLink')).toBeHidden();
   await page.locator('#payReference').fill('PAYNOW 8812');
+  // A screenshot pasted with Ctrl+V anywhere on the page is taken too.
+  const pasted = [...await picture(600, 1200)];
+  await page.locator('body').evaluate((body, bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }));
+    body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, pasted);
+  await expect(page.locator('#payProofName')).toHaveText('Screenshot ready to send.');
   await page.locator('#payProof').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: await picture(600, 1200) });
   await expect(page.locator('#payProofName')).toHaveText('Screenshot ready to send.');
   await page.locator('#reportSubmit').click();
