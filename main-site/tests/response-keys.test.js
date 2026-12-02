@@ -250,7 +250,7 @@ const FLAGGED = ['username', 'displayName', 'term'];
 // Notifications.
 const SECURITY = [
   'required', ...nest('totp', ['shared', 'local']), 'passkeys',
-  ...nest('telegram', ['available', 'linked', 'username']), ...nest('emailCodes', ['available', 'confirmed', 'address']), 'backupCodesLeft',
+  ...nest('telegram', ['available', 'linked', 'username']), ...nest('emailCodes', ['available', 'confirmed', 'address', 'resting', 'until']), 'backupCodesLeft',
 ];
 const PASSKEY = ['id', 'label', 'createdAt', 'lastUsedAt'];
 const NOTIFY = [
@@ -388,7 +388,7 @@ test('sign-up, sign-in and the second step answer only what the sign-in pages re
   addPasskey(staffId);
   const b = on();
   const first = await b.call(login, { method: 'POST', body: { identifier: 'fox', password: PASSWORD } });
-  assertKeys(first, ['challenge', 'step', ...nest('methods', METHODS)]);
+  assertKeys(first, ['challenge', 'step', ...nest('methods', METHODS), ...nest('emailQuota', ['resting', 'until'])]);
   const challenge = first.json.challenge;
   assertKeys(await b.call(verify, { method: 'POST', body: { challenge, method: 'telegram-send' } }), ['sent']);
   assertKeys(await b.call(verify, { method: 'POST', body: { challenge, method: 'passkey-options' } }), ['options'], ['options']);
@@ -431,7 +431,7 @@ test('a reset for a public account lists its ways back in, and each step answers
   const { id } = await member();
   linkTelegram(id);
   const start = await on().call(recover, { method: 'POST', body: { action: 'start', identifier: 'otter' } });
-  assertKeys(start, ['found', 'challenge', 'telegram', 'emailCodes', 'backup', ...nest('factor', FACTOR)]);
+  assertKeys(start, ['found', 'challenge', 'telegram', 'emailCodes', ...nest('emailQuota', ['resting', 'until']), 'backup', ...nest('factor', FACTOR)]);
   const b = on();
   assertKeys(await b.call(recover, { method: 'POST', body: { action: 'send', challenge: start.json.challenge } }), ['sent']);
   const done = await b.call(recover, { method: 'POST', body: { action: 'finish', challenge: start.json.challenge, telegramCode: telegramCode(), newPassword: 'a brand new secret' } });
@@ -443,7 +443,7 @@ test('a reset for a public account lists its ways back in, and each step answers
   linkTelegram(badgerId, 778);
   addPasskey(badgerId);
   const again = await on().call(recover, { method: 'POST', body: { action: 'start', identifier: 'badger' } });
-  assertKeys(again, ['found', 'challenge', 'telegram', 'emailCodes', 'backup', ...nest('factor', FACTOR)]);
+  assertKeys(again, ['found', 'challenge', 'telegram', 'emailCodes', ...nest('emailQuota', ['resting', 'until']), 'backup', ...nest('factor', FACTOR)]);
   assert.equal(again.json.factor.required, true);
   const c = on();
   await c.call(recover, { method: 'POST', body: { action: 'send', challenge: again.json.challenge } });

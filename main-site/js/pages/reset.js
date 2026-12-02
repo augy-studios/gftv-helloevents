@@ -13,7 +13,7 @@
 import '../app.js';
 import { t as translate, onChange } from '../../assets/i18n/i18n.js';
 import { post } from '../api.js';
-import { withBusy, toast } from '../ui.js';
+import { withBusy, toast, showEmailResting, restOnQuotaError } from '../ui.js';
 import { passkeysSupported, usePasskey, passkeyErrorCode } from '../passkeys.js';
 import { humanCheck } from '../turnstile.js';
 
@@ -66,6 +66,9 @@ function showWays(data) {
   challenge = data.challenge;
   needsFactor = data.factor.required;
   emailVerified = data.emailVerified === true;
+  // Resend's quota used up: Email me a code is greyed out, with when it
+  // will work again.
+  showEmailResting(byId('sendEmail'), byId('emailRestingNote'), data.emailQuota);
   const picker = byId('wayPicker');
   picker.querySelector('[data-way="telegram"]').hidden = !data.telegram;
   picker.querySelector('[data-way="email"]').hidden = !data.emailCodes;
@@ -140,7 +143,14 @@ byId('sendCode').addEventListener('click', () => {
 
 byId('sendEmail').addEventListener('click', () => {
   withBusy(byId('sendEmail'), byId('finishError'), async () => {
-    await post('/api/auth/recover', { action: 'send', channel: 'email', challenge });
+    try {
+      await post('/api/auth/recover', { action: 'send', channel: 'email', challenge });
+    } catch (error) {
+      if (restOnQuotaError(error, byId('sendEmail'), byId('emailRestingNote'))) {
+        return;
+      }
+      throw error;
+    }
     toast(translate('email.sent'));
     byId('emailCode').focus();
   });

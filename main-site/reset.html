@@ -89,7 +89,9 @@
                     </label>
                 </div>
                 <div id="emailWay" hidden>
-                    <div class="actions" id="emailSendRow"><button class="btn" type="button" id="sendEmail"><span data-icon="mail"></span><span data-i18n="email.send">Email me a code</span></button></div>
+                    <div class="actions" id="emailSendRow"><button class="btn" type="button" id="sendEmail"><span data-icon="mail"></span><span data-i18n="email.send">Email me a code</span></button>
+                        <p class="small muted" id="emailRestingNote" role="status" hidden></p>
+                    </div>
                     <label class="field u-mt-1" id="emailCodeField">
                         <span data-i18n="field.email-code">Code from the email</span>
                         <input class="code-input" id="emailCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code">

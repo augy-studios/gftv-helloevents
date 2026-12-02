@@ -7,7 +7,7 @@
 import { session } from '../app.js';
 import { t as translate, onChange, getLocale } from '../../assets/i18n/i18n.js';
 import { api, post } from '../api.js';
-import { createElement, withBusy, errorText, openModal, closeModal, formatDate, toast } from '../ui.js';
+import { createElement, withBusy, errorText, openModal, closeModal, formatDate, toast, showEmailResting } from '../ui.js';
 import { iconNode } from '../icons.js';
 import { eventCard } from '../cards.js';
 import { showCodes } from '../codes.js';
@@ -306,6 +306,12 @@ function renderEmail() {
     addHidden = true;
   }
   byId('emailAdd').hidden = addHidden;
+  // Resend's quota used up: Confirm my email is greyed out, with when it
+  // will work again.
+  showEmailResting(byId('emailAdd'), byId('emailRestingNote'), email);
+  if (addHidden || email.resting !== true) {
+    byId('emailRestingNote').hidden = true;
+  }
   byId('emailRemove').hidden = !email.confirmed;
   byId('emailForm').hidden = emailSetup === null;
   if (emailSetup !== null) {
@@ -531,9 +537,25 @@ byId('passwordModalForm').addEventListener('submit', (event) => {
     } else if (action.kind === 'totp-remove') {
       security = await post('/api/me/security', { action: 'totp-remove', password });
     } else if (action.kind === 'email-add') {
-      const data = await post('/api/me/security', { action: 'email-start', password });
-      emailSetup = data.setup;
-      toast(translate('email.sent'));
+      let data = null;
+      try {
+        data = await post('/api/me/security', { action: 'email-start', password });
+      } catch (error) {
+        if (error.code !== 'email_quota_reached') {
+          throw error;
+        }
+        // Resend's quota ran out since the page loaded: Confirm my email is
+        // greyed out with when it will work again, instead of an error.
+        let until = null;
+        if (error.detail && typeof error.detail.until === 'string') {
+          until = error.detail.until;
+        }
+        security = { ...security, emailCodes: { ...security.emailCodes, resting: true, until } };
+      }
+      if (data) {
+        emailSetup = data.setup;
+        toast(translate('email.sent'));
+      }
     } else if (action.kind === 'email-remove') {
       security = await post('/api/me/security', { action: 'email-remove', password });
     } else if (action.kind === 'delete-account') {
@@ -546,7 +568,7 @@ byId('passwordModalForm').addEventListener('submit', (event) => {
     if (action.kind === 'totp-add') {
       byId('totpCode').focus();
     }
-    if (action.kind === 'email-add') {
+    if (action.kind === 'email-add' && emailSetup !== null) {
       byId('emailCode').focus();
     }
   });

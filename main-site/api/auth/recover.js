@@ -15,7 +15,7 @@
 //               some other way.
 //
 //   start            { identifier, "cf-turnstile-response"? }
-//                       -> { found: true, challenge, telegram, emailCodes, backup, factor }
+//                       -> { found: true, challenge, telegram, emailCodes, emailQuota, backup, factor }
 //                          for a public account that may sign in, and
 //                          exactly { found: false } for anything else: an
 //                          unknown name, a suspended account, and a staff
@@ -53,8 +53,8 @@ import { telegramConfigured, sendTelegram, linkedChat } from '../_lib/telegram.j
 import { authenticationOptions, finishAuthentication } from '../_lib/webauthn.js';
 import { methodsFor, hasSecondFactor, totpOk, spendBackupCode, sendTelegramCode, telegramCodeOk } from '../_lib/factors.js';
 import { checkPassword } from '../_lib/account-rules.js';
-import { emailConfigured, sendEmail, resetNoticeEmail } from '../_lib/email.js';
-import { confirmedEmail, sendEmailCode, emailCodeOk, challengeForLink, linkToken, sameBrowser } from '../_lib/email-factor.js';
+import { emailConfigured, sendEmail, resetNoticeEmail, EMAIL_KINDS } from '../_lib/email.js';
+import { confirmedEmail, sendEmailCode, emailCodeOk, challengeForLink, linkToken, sameBrowser, emailQuotaView, quotaFailure } from '../_lib/email-factor.js';
 import { findForLogin, loadAccount, canSignIn } from '../_lib/users.js';
 import { botT } from '../_lib/bot-text.js';
 import {
@@ -132,11 +132,18 @@ async function waysBackIn(member, challenge) {
   if (twoFactor) {
     backup = methods.backup;
   }
+  // emailQuota: { resting, until } for reset emails, which keep the last of
+  // the day's quota (email-quota.js).
+  let emailQuota = { resting: false, until: null };
+  if (methods.emailCodes) {
+    emailQuota = await emailQuotaView(EMAIL_KINDS.reserved);
+  }
   return {
     found: true,
     challenge,
     telegram,
     emailCodes: methods.emailCodes,
+    emailQuota,
     backup,
     factor: { totp: methods.totp, passkey: methods.passkey, backup: methods.backup, required: twoFactor },
   };
@@ -216,6 +223,9 @@ async function sendResetEmail(request, response, { challenge, account }) {
   try {
     await sendEmailCode(request, response, challenge, { purpose: 'reset', account, address });
   } catch (cause) {
+    if (quotaFailure(response, cause)) {
+      return;
+    }
     console.error('[helloevents] reset email:', errorDetail(cause));
     return fail(response, 502, 'email_send_failed');
   }
@@ -341,9 +351,10 @@ function sendResetNotice(chat, account) {
   ).catch((cause) => console.warn('[helloevents] reset notice not sent:', errorDetail(cause)));
 }
 
-// Tells the confirmed address the same, the same way: not waited for.
+// Tells the confirmed address the same, the same way: not waited for. It is
+// reserved email (email-quota.js), so it still goes out late in the day.
 function sendResetNoticeEmail(address, account) {
-  sendEmail({ to: address, ...resetNoticeEmail({ username: account.username, locale: account.locale }) }).catch((cause) =>
+  sendEmail({ to: address, kind: EMAIL_KINDS.reserved, ...resetNoticeEmail({ username: account.username, locale: account.locale }) }).catch((cause) =>
     console.warn('[helloevents] reset notice email not sent:', errorDetail(cause))
   );
 }

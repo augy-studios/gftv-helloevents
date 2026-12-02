@@ -3,7 +3,9 @@
 // Step one of signing in, for both kinds of account (users.js): a staff
 // account on gftvhello_users, or a public account made on this site.
 //
-//   -> { challenge, step: "verify", methods }  a second factor is set up;
+//   -> { challenge, step: "verify", methods, emailQuota }  a second factor is set up;
+//                                              emailQuota: { resting, until } for
+//                                              the sign-in email (email-quota.js);
 //      /api/auth/verify takes it from here. No session yet.
 //   -> { step: "done" }                        a public account with no
 //      second factor: 2FA is optional for those, so the password is enough.
@@ -28,6 +30,8 @@ import { refusedForTurnstile } from '../_lib/turnstile.js';
 import { createChallenge, createSession } from '../_lib/session.js';
 import { findForLogin, canSignIn, secondFactorRequired } from '../_lib/users.js';
 import { methodsFor, hasSecondFactor } from '../_lib/factors.js';
+import { EMAIL_KINDS } from '../_lib/email.js';
+import { emailQuotaView } from '../_lib/email-factor.js';
 
 // The audit log's actor for a sign-in attempt: a public account's own id, or
 // null for a staff account.
@@ -110,7 +114,11 @@ export default route('auth/login', async (request, response) => {
   const methods = await methodsFor(account);
   if (hasSecondFactor(methods, account)) {
     const challenge = await createChallenge({ purpose: 'login', userId: account.id, account });
-    return ok(response, { challenge, step: 'verify', methods });
+    let emailQuota = { resting: false, until: null };
+    if (methods.emailCodes) {
+      emailQuota = await emailQuotaView(EMAIL_KINDS.ordinary);
+    }
+    return ok(response, { challenge, step: 'verify', methods, emailQuota });
   }
 
   if (secondFactorRequired(account)) {

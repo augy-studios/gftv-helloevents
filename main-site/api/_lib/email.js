@@ -5,15 +5,21 @@
 //
 //   RESEND_API_KEY  the API key (Resend > API Keys), sending access only
 //   EMAIL_FROM      the sender, on a domain verified in Resend, for example
-//                   "GFTV HelloEvents <no-reply@events.globalfurry.tv>"
+//                   "GFTV HelloEvents <events@noreply.globalfurry.tv>"
 //
 // With either blank, emailConfigured() is false and nothing offers email.
+// Before each send the quota is checked, and after it what Resend said is
+// kept (email-quota.js, docs/email-verification.md): an email over the
+// quota throws EmailQuotaError without reaching Resend.
 // Every email is in the account's language, as the Telegram messages are
 // (bot-text.js, migrations/029), and carries a plain text part with the
 // same content as the HTML.
 
 import { optionalEnv, siteHost } from './env.js';
 import { translator, botLocale } from './bot-text.js';
+import { EMAIL_KINDS, EmailQuotaError, emailQuotaState, recordSend } from './email-quota.js';
+
+export { EMAIL_KINDS, EmailQuotaError };
 
 const RESEND_URL = 'https://api.resend.com/emails';
 const SEND_TIMEOUT_MS = 10000;
@@ -25,11 +31,33 @@ export function emailConfigured() {
   return true;
 }
 
-// The address is checked by the caller; this only sends. Throws when Resend
-// refuses or does not answer in time.
-export async function sendEmail({ to, subject, html, text }) {
+// The "name" in a Resend error answer ("daily_quota_exceeded"), or null.
+async function errorName(response) {
+  try {
+    const body = await response.json();
+    if (body && typeof body.name === 'string') {
+      return body.name;
+    }
+  } catch {
+    // Not JSON: no name.
+  }
+  return null;
+}
+
+// The address is checked by the caller; this only sends. kind: "ordinary"
+// or "reserved" (email-quota.js). Throws EmailQuotaError when the quota is
+// reached, before sending or from Resend's answer, and an Error when Resend
+// refuses otherwise or does not answer in time.
+export async function sendEmail({ to, subject, html, text, kind }) {
   if (!emailConfigured()) {
     throw new Error('email is not set up');
+  }
+  if (kind !== EMAIL_KINDS.ordinary && kind !== EMAIL_KINDS.reserved) {
+    throw new Error('email kind missing');
+  }
+  const quota = await emailQuotaState(kind);
+  if (quota.resting) {
+    throw new EmailQuotaError(quota.until);
   }
   const response = await fetch(RESEND_URL, {
     method: 'POST',
@@ -37,8 +65,20 @@ export async function sendEmail({ to, subject, html, text }) {
     body: JSON.stringify({ from: optionalEnv('EMAIL_FROM'), to: [to], subject, html, text }),
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
+  let name = null;
   if (!response.ok) {
-    throw new Error(`resend answered ${response.status}`);
+    name = await errorName(response);
+  }
+  const blockedUntil = await recordSend({ ok: response.ok, headers: response.headers, errorName: name });
+  if (blockedUntil !== null) {
+    throw new EmailQuotaError(blockedUntil);
+  }
+  if (!response.ok) {
+    let reason = '';
+    if (name) {
+      reason = ` (${name})`;
+    }
+    throw new Error(`resend answered ${response.status}${reason}`);
   }
 }
 

@@ -31,7 +31,7 @@ import { loadAccount, canSignIn } from '../_lib/users.js';
 import { totpOk, spendBackupCode, sendTelegramCode, telegramCodeOk } from '../_lib/factors.js';
 import { linkedChat, telegramConfigured } from '../_lib/telegram.js';
 import { emailConfigured } from '../_lib/email.js';
-import { confirmedEmail, sendEmailCode, emailCodeOk, challengeForLink, linkToken, sameBrowser } from '../_lib/email-factor.js';
+import { confirmedEmail, sendEmailCode, emailCodeOk, challengeForLink, linkToken, sameBrowser, quotaFailure } from '../_lib/email-factor.js';
 
 // "email-link": the emailed link, followed in the browser that asked for it,
 // signs that browser in. The link names its challenge; a link opened in any
@@ -76,6 +76,9 @@ async function sendSignInEmail(request, response, challenge, user) {
   try {
     await sendEmailCode(request, response, challenge, { purpose: 'sign-in', account: user, address });
   } catch (cause) {
+    if (quotaFailure(response, cause)) {
+      return;
+    }
     console.error('[helloevents] sign-in email:', errorDetail(cause));
     return fail(response, 502, 'email_send_failed');
   }

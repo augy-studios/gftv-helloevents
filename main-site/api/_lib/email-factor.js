@@ -20,10 +20,11 @@
 import bcrypt from 'bcryptjs';
 import { database, TABLES } from './supabase.js';
 import { randomDigits, randomToken, safeEqual, sha256 } from './crypto.js';
-import { readCookie, setCookie } from './http.js';
+import { readCookie, setCookie, fail } from './http.js';
 import { siteUrl } from './env.js';
 import { updateChallenge, CHALLENGE_COLUMNS, CHALLENGE_ATTEMPTS } from './session.js';
-import { emailConfigured, sendEmail, codeEmail } from './email.js';
+import { emailConfigured, sendEmail, codeEmail, EMAIL_KINDS, EmailQuotaError } from './email.js';
+import { emailQuotaState } from './email-quota.js';
 
 export const EMAIL_CODE_MINUTES = 10;
 const BROWSER_COOKIE = '__Host-ghe_email_browser';
@@ -121,7 +122,9 @@ export function sameBrowser(request, challenge) {
 
 // Emails a fresh code and link for a challenge, replacing any earlier ones.
 // purpose: "sign-in", "reset" or "confirm". Throws when the email could not
-// be sent; the caller answers email_send_failed.
+// be sent: EmailQuotaError when the quota is reached (the caller answers
+// email_quota_reached with quotaFailure), otherwise the caller answers
+// email_send_failed. Reset codes are reserved email (email-quota.js).
 export async function sendEmailCode(request, response, challenge, { purpose, account, address }) {
   const code = randomDigits();
   const token = randomToken(32);
@@ -136,7 +139,35 @@ export async function sendEmailCode(request, response, challenge, { purpose, acc
   }
   await updateChallenge(challenge, fields);
   const link = `${siteUrl()}${LINK_PATHS[purpose](token)}`;
-  await sendEmail({ to: address, ...codeEmail({ purpose, username: account.username, code, link, minutes: EMAIL_CODE_MINUTES, locale: account.locale }) });
+  await sendEmail({ to: address, kind: emailKindFor(purpose), ...codeEmail({ purpose, username: account.username, code, link, minutes: EMAIL_CODE_MINUTES, locale: account.locale }) });
+}
+
+// What a page is told about one kind of email (email-quota.js), to grey out
+// its button: { resting, until }. Never resting when email is off.
+export async function emailQuotaView(kind) {
+  if (!emailConfigured()) {
+    return { resting: false, until: null };
+  }
+  return emailQuotaState(kind);
+}
+
+// Answers 503 email_quota_reached, with until, when cause is the quota;
+// returns whether it did.
+export function quotaFailure(response, cause) {
+  if (!(cause instanceof EmailQuotaError)) {
+    return false;
+  }
+  fail(response, 503, 'email_quota_reached', { until: cause.until });
+  return true;
+}
+
+// Which part of the quota a code email draws on: reset codes are reserved,
+// the rest ordinary.
+export function emailKindFor(purpose) {
+  if (purpose === 'reset') {
+    return EMAIL_KINDS.reserved;
+  }
+  return EMAIL_KINDS.ordinary;
 }
 
 function emailUnexpired(challenge) {

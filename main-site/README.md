@@ -123,8 +123,10 @@ the functions with the service role key. No Supabase Auth, no request signing.
   in the browser that asked for the email (an HttpOnly cookie, `__Host-ghe_email_browser`), so a
   forwarded link or a mail scanner does nothing; opening it only shows a page that then posts it.
   A staff member's confirmation stops holding if their gftv.asia email changes. Sent through
-  Resend's free plan (`RESEND_API_KEY`, `EMAIL_FROM`), about 100 a day; past that, the page says
-  to use another way.
+  Resend's free plan (`RESEND_API_KEY`, `EMAIL_FROM`), about 100 a day. The site keeps what Resend
+  says about the quota (migrations/032, `api/_lib/email-quota.js`): at 90 used, confirming an
+  address and sign-in codes are greyed out until 00:00 UTC, keeping the last 10 for password resets
+  (`EMAIL_DAILY_LIMIT`, `EMAIL_RESERVE`; docs/email-verification.md).
 - **Check-in** (migrations/027, `/checkin?id=`, `api/manage/checkin.js`). Someone going sees their
   check-in QR code on the event page (signed with `SIGNING_SECRET`, so it cannot be made up, and
   saved on the phone for when there is no connection). Organisers open the check-in page from the

@@ -39,8 +39,8 @@ import { deletePaymentFiles, proofPaths, registrationPhotoPaths } from '../_lib/
 import { helloidPhotoPaths } from '../_lib/helloid-checks.js';
 import { accountStickerFiles, deleteStickerFiles } from '../_lib/stickers.js';
 import { passkeyView } from '../_lib/serialize.js';
-import { emailConfigured } from '../_lib/email.js';
-import { confirmedEmail, saveConfirmedEmail, removeConfirmedEmail, maskEmail, sendEmailCode, emailCodeOk, challengeForLink } from '../_lib/email-factor.js';
+import { emailConfigured, EMAIL_KINDS } from '../_lib/email.js';
+import { confirmedEmail, saveConfirmedEmail, removeConfirmedEmail, maskEmail, sendEmailCode, emailCodeOk, challengeForLink, emailQuotaView, quotaFailure } from '../_lib/email-factor.js';
 import { LIMITS } from '../_lib/event-rules.js';
 import { syncMiles } from '../_lib/miles.js';
 import { background } from '../_lib/notify.js';
@@ -51,12 +51,13 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // its Remove buttons send.
 async function summary(userId) {
   const user = await loadAccount(userId, { withSecrets: true });
-  const [passkeys, chat, backupLeft, localTotp, confirmed] = await Promise.all([
+  const [passkeys, chat, backupLeft, localTotp, confirmed, emailQuota] = await Promise.all([
     listPasskeys(userId),
     linkedChat(userId),
     localBackupCount(userId),
     hasLocalTotp(userId),
     confirmedEmail(user),
+    emailQuotaView(EMAIL_KINDS.ordinary),
   ]);
   // The handle, so the person can tell which chat it is. Never the chat id.
   let telegramUsername = null;
@@ -72,11 +73,15 @@ async function summary(userId) {
       linked: Boolean(chat),
       username: telegramUsername,
     },
-    // The address only masked ("o***r@example.com"), never whole.
+    // The address only masked ("o***r@example.com"), never whole. resting:
+    // the quota for confirming emails is used up until "until"
+    // (email-quota.js), so Confirm my email is greyed out.
     emailCodes: {
       available: emailConfigured(),
       confirmed: Boolean(confirmed),
       address: maskEmail(user.email),
+      resting: emailQuota.resting,
+      until: emailQuota.until,
     },
     backupCodesLeft: backupLeft,
   };
@@ -290,6 +295,9 @@ async function startEmail(context) {
     await sendEmailCode(request, response, challenge, { purpose: 'confirm', account: user, address: user.email });
   } catch (cause) {
     await deleteChallenge(challenge);
+    if (quotaFailure(response, cause)) {
+      return;
+    }
     console.error('[helloevents] confirm email:', errorDetail(cause));
     return fail(response, 502, 'email_send_failed');
   }

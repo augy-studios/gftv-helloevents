@@ -10,7 +10,7 @@ import { createFakeDb } from './fake-db.js';
 
 process.env.TOTP_ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.RESEND_API_KEY = 're_test_key';
-process.env.EMAIL_FROM = 'GFTV HelloEvents <no-reply@events.globalfurry.tv>';
+process.env.EMAIL_FROM = 'GFTV HelloEvents <events@noreply.globalfurry.tv>';
 
 const { useTestClient } = await import('../api/_lib/supabase.js');
 const { totpAt } = await import('../api/_lib/totp.js');
@@ -83,7 +83,7 @@ test('an address is masked, never shown whole', () => {
 test('confirming the address: a code by email, then the Security section shows it confirmed and masked', async () => {
   const b = await member();
   const before = await b.call(security);
-  assert.deepEqual(before.json.emailCodes, { available: true, confirmed: false, address: 'o***r@example.com' });
+  assert.deepEqual(before.json.emailCodes, { available: true, confirmed: false, address: 'o***r@example.com', resting: false, until: null });
 
   const started = await b.call(security, { method: 'POST', body: { action: 'email-start', password: 'wrong password' } });
   assert.equal(started.json.error, 'password_wrong');
@@ -93,7 +93,7 @@ test('confirming the address: a code by email, then the Security section shows i
   assert.deepEqual(Object.keys(sent.json).sort(), ['ok', 'setup']);
   const email = lastEmail();
   assert.deepEqual(email.to, ['otter@example.com']);
-  assert.equal(email.from, 'GFTV HelloEvents <no-reply@events.globalfurry.tv>');
+  assert.equal(email.from, 'GFTV HelloEvents <events@noreply.globalfurry.tv>');
   assert.equal(email.headers.authorization, 'Bearer re_test_key');
   assert.match(email.subject, /^Confirm your email address: \d{6}$/);
   assert.match(email.text, /\/account\?emailConfirm=[A-Za-z0-9_-]+#security/);
@@ -101,7 +101,7 @@ test('confirming the address: a code by email, then the Security section shows i
   const wrong = await b.call(security, { method: 'POST', body: { action: 'email-confirm', setup: sent.json.setup, code: '000000' === codeIn(email) ? '111111' : '000000' } });
   assert.equal(wrong.json.error, 'code_wrong');
   const done = await b.call(security, { method: 'POST', body: { action: 'email-confirm', setup: sent.json.setup, code: codeIn(email) } });
-  assert.deepEqual(done.json.emailCodes, { available: true, confirmed: true, address: 'o***r@example.com' });
+  assert.deepEqual(done.json.emailCodes, { available: true, confirmed: true, address: 'o***r@example.com', resting: false, until: null });
   assert.ok(account('otter').email_verified_at);
 
   const removed = await b.call(security, { method: 'POST', body: { action: 'email-remove', password: PASSWORD } });

@@ -70,6 +70,9 @@ export const TABLES = Object.freeze({
   // migrations/028: the email address each account confirmed, for email as a
   // backup second step and for password resets (email-factor.js).
   emailFactors: 'gftvevents_email_factors',
+  // migrations/032: what Resend last said about the sending quota
+  // (email-quota.js).
+  emailQuota: 'gftvevents_email_quota',
   // migrations/030: the HelloMiles ledger (miles.js), and the last exchange
   // rates fetched (fx.js).
   miles: 'gftvevents_miles',

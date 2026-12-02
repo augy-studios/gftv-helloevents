@@ -330,15 +330,16 @@ accepted as the second step, as Telegram is, and a confirmed email can reset
 a forgotten password at `/reset`. Email alone never turns 2FA on. Neither
 Vercel nor Supabase sends this site's email: it goes through
 [Resend](https://resend.com), whose free plan allows about 100 emails a day
-(3,000 a month) and one domain. Past the daily cap, emails are refused and the
-page says to use another way; nobody is billed. Run
-`migrations/028_email_factor.sql` first.
+(3,000 a month) and one domain. Near the daily cap, the email buttons are
+greyed out with when they will work again, and the page points to another way;
+nobody is billed. Run
+`migrations/028_email_factor.sql` and `migrations/032_email_quota.sql` first.
 
-1. Sign up at resend.com (free plan) and go to **Domains > Add domain**. Use a
-   sending subdomain such as `events.globalfurry.tv`, so the main domain's mail
+1. Sign up at resend.com (free plan) and go to **Domains > Add domain**. Add
+   the sending subdomain `noreply.globalfurry.tv`, so the main domain's mail
    is left alone, and pick a region close to Singapore (Tokyo).
 2. Resend lists DNS records (a DKIM TXT record, and an MX and an SPF TXT record
-   on `send.events`). Add each, exactly as shown, wherever globalfurry.tv's DNS
+   on `send.noreply`). Add each, exactly as shown, wherever globalfurry.tv's DNS
    is managed, then press **Verify DNS Records** and wait until the domain says
    **Verified**.
 3. **API Keys > Create API Key**: permission **Sending access**, limited to
@@ -348,12 +349,41 @@ page says to use another way; nobody is billed. Run
    | Variable | Value |
    | --- | --- |
    | `RESEND_API_KEY` | the key. Tick **Sensitive**. |
-   | `EMAIL_FROM` | the sender, on the verified domain, for example `GFTV HelloEvents <no-reply@events.globalfurry.tv>` |
+   | `EMAIL_FROM` | `GFTV HelloEvents <events@noreply.globalfurry.tv>` |
 
    Redeploy. With either blank, nothing offers email.
+
+**Other GFTV projects** can send from the same domain (for example
+`tickets@noreply.globalfurry.tv`). Give each project its own API key, made as
+in step 3, rather than sharing this one: then revoking one key, or one key
+leaking, touches only that project. Every key still draws on the same
+account-wide 100 emails a day. The site greys out its email buttons before
+that runs out, keeping the last 10 for password resets
+(`docs/email-verification.md`). On a paid plan, or with a different daily
+limit, set `EMAIL_DAILY_LIMIT` and `EMAIL_RESERVE` in Vercel.
+
+**Moving from `events.globalfurry.tv`.** Email used to be sent from
+`no-reply@events.globalfurry.tv`. If that domain is still in Resend, switch it
+over this way (the free plan holds only one domain, so the old one has to go
+first):
+
+1. In Resend, **Domains**: open `events.globalfurry.tv` and delete it.
+2. Add `noreply.globalfurry.tv` and verify it, as in steps 1 and 2 above.
+3. **API Keys**: delete the old key, which was limited to the old domain, and
+   make a new one as in step 3.
+4. In Vercel, Production, set `RESEND_API_KEY` to the new key and
+   `EMAIL_FROM` to `GFTV HelloEvents <events@noreply.globalfurry.tv>`, then
+   redeploy. Until then, emailed codes fail and the page says to use another
+   way.
+5. Where globalfurry.tv's DNS is managed, delete the old Resend records: the
+   DKIM TXT record (`resend._domainkey.events`) and the MX and SPF TXT records
+   on `send.events`. Leave every other `events` record alone: the site itself
+   still runs at `events.globalfurry.tv`.
 
 **Check:** on the account page, the Security tab shows **Email** with
 **Confirm my email**. Confirm, then turn on an authenticator; signing in again
 offers **Email** as a second step, and **Email me a code** sends one. The
 email's button works only in the browser that asked for it; on another device,
-type the code.
+type the code. After that first email, `gftvevents_email_quota` in Supabase has
+one row with `daily_used` filled in. If it is empty, see "Checks once it is
+live" in `docs/email-verification.md`.

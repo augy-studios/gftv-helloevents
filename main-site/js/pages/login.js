@@ -9,7 +9,7 @@
 import { session } from '../app.js';
 import { t as translate, onChange } from '../../assets/i18n/i18n.js';
 import { post } from '../api.js';
-import { withBusy, toast } from '../ui.js';
+import { withBusy, toast, showEmailResting, restOnQuotaError } from '../ui.js';
 import { passkeysSupported, usePasskey, passkeyErrorCode } from '../passkeys.js';
 import { humanCheck } from '../turnstile.js';
 
@@ -82,7 +82,7 @@ byId('passwordForm').addEventListener('submit', (event) => {
       if (data.step === 'done') {
         signedIn();
       } else {
-        showFactors(data.methods);
+        showFactors(data.methods, data.emailQuota);
       }
     } finally {
       check.reset();
@@ -98,8 +98,10 @@ const HELP_KEYS = { totp: 'login.help-totp', passkey: 'login.help-passkey', tele
 
 // Shows the second step with a button for each method this account has (a
 // passkey only where the browser supports them), and picks the first of
-// authenticator, passkey, Telegram, email, backup code.
-function showFactors(methods) {
+// authenticator, passkey, Telegram, email, backup code. emailQuota: whether
+// email is resting (Resend's quota used up), which greys out its button.
+function showFactors(methods, emailQuota) {
+  showEmailResting(byId('emailSend'), byId('emailRestingNote'), emailQuota);
   let passkeyUsable = methods.passkey;
   if (passkeyUsable) {
     passkeyUsable = passkeysSupported();
@@ -210,6 +212,9 @@ byId('emailSend').addEventListener('click', () => {
     try {
       await post('/api/auth/verify', { challenge, method: 'email-send' });
     } catch (error) {
+      if (restOnQuotaError(error, byId('emailSend'), byId('emailRestingNote'))) {
+        return;
+      }
       handleExpiry(error);
       throw error;
     }

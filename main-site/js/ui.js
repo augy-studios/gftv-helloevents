@@ -1,6 +1,6 @@
 // Shared UI helpers: dialogs, the toast, busy buttons, formatting.
 
-import { t as translate, getLocale } from '../assets/i18n/i18n.js';
+import { t as translate, getLocale, onChange } from '../assets/i18n/i18n.js';
 
 // ---------------------------------------------------------------------------
 // Dialogs
@@ -169,7 +169,13 @@ export function setBusy(button, busy) {
   if (!button) {
     return;
   }
-  button.disabled = busy;
+  // A button greyed out because email is resting (showEmailResting) stays
+  // greyed out once its action finishes.
+  if (busy || button.dataset.resting === 'true') {
+    button.disabled = true;
+  } else {
+    button.disabled = false;
+  }
   button.setAttribute('aria-busy', String(busy));
   const existing = button.querySelector('.busy-indicator');
   if (busy && !existing) {
@@ -275,6 +281,71 @@ export function formatDate(value) {
   }
   return new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
+
+// ---------------------------------------------------------------------------
+// Email resting (docs/email-verification.md)
+// ---------------------------------------------------------------------------
+
+// "Email codes are unavailable until 8:00 am. ...", the time in the reader's
+// own time zone, with the weekday when it is not today there. Without a
+// time, the general sentence.
+export function emailRestingText(until) {
+  const date = new Date(until);
+  if (!until || Number.isNaN(date.getTime())) {
+    return translate('error.email_quota_reached');
+  }
+  const options = { hour: 'numeric', minute: '2-digit' };
+  if (date.toDateString() !== new Date().toDateString()) {
+    options.weekday = 'short';
+  }
+  return translate('email.resting', { time: new Intl.DateTimeFormat(getLocale(), options).format(date) });
+}
+
+// Greys out an email button while Resend's quota is used up, with one line
+// in note saying when it will work again; quota: { resting, until } from the
+// server (or an email_quota_reached error's detail). Not resting: the button
+// works and the line is hidden.
+export function showEmailResting(button, note, quota) {
+  let resting = false;
+  if (quota && quota.resting === true) {
+    resting = true;
+  }
+  button.dataset.resting = String(resting);
+  button.disabled = resting;
+  note.hidden = !resting;
+  if (resting) {
+    let until = '';
+    if (quota.until) {
+      until = quota.until;
+    }
+    note.dataset.until = until;
+    note.textContent = emailRestingText(quota.until);
+  } else {
+    delete note.dataset.until;
+    note.textContent = '';
+  }
+}
+
+// Whether error is the server's email_quota_reached; if so, the button is
+// greyed out with its line, and the caller shows no other error.
+export function restOnQuotaError(error, button, note) {
+  if (!error || error.code !== 'email_quota_reached') {
+    return false;
+  }
+  let until = null;
+  if (error.detail && typeof error.detail.until === 'string') {
+    until = error.detail.until;
+  }
+  showEmailResting(button, note, { resting: true, until });
+  return true;
+}
+
+// A resting line is redrawn in the new language.
+onChange(() => {
+  document.querySelectorAll('[data-until]').forEach((note) => {
+    note.textContent = emailRestingText(note.dataset.until);
+  });
+});
 
 export function escapeHtml(text) {
   return String(text)
