@@ -1375,6 +1375,15 @@ main.wide > .page-card { margin-inline: auto; }
 .reg-preset-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; }
 .reg-preset-extras { display: grid; gap: 0.4rem; margin-top: 0.4rem; padding-inline-start: 1.85rem; }
 .reg-preset-extras .field-hint { margin: 0; }
+.reg-conduct-links { display: grid; gap: 0.4rem; }
+.reg-conduct-links:empty { display: none; }
+.reg-conduct-link { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 0 0.6rem; }
+.reg-conduct-link > .field { margin-bottom: 0.5rem; }
+.reg-conduct-link > .btn { margin-bottom: calc(0.5rem + 4px); }
+@media (max-width: 560px) {
+  .reg-conduct-link { grid-template-columns: minmax(0, 1fr) auto; }
+  .reg-conduct-link > .field:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+}
 /* The tiers a question is for (only while the event sells tiers). */
 .reg-tiers { display: grid; gap: 0.3rem; margin-top: 0.5rem; padding-inline-start: 1.85rem; }
 .reg-custom-card .reg-tiers { padding-inline-start: 0; margin-top: 0.75rem; }

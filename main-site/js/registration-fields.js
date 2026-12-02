@@ -7,8 +7,9 @@
 // An event's editor switches the form on (registration_enabled) and picks
 // its questions (registration_fields):
 //   - ready-made ones (REGISTRATION_PRESETS), each switched on or off, and
-//     required or not; the T-shirt sizes and the Code of Conduct's link can
-//     be changed. Three of them come from the person's account, not the
+//     required or not; the T-shirt sizes can be changed, and the Code of
+//     Conduct, which always links HelloEvents' own (CONDUCT_PAGE), can link
+//     up to MAX_CONDUCT_LINKS of the event's own rules as well. Three of them come from the person's account, not the
 //     form (legal name, date of birth, emergency contact): the form only
 //     says whether the event needs them, and editors then see them;
 //   - up to MAX_CUSTOM_QUESTIONS of their own, each with a label, a hint,
@@ -55,7 +56,13 @@ export const MAX_QUESTION_TIERS = 10;
 // A tier's id, as api/_lib/event-rules.js keeps it.
 const TIER_ID = /^t-[a-z0-9]{4,16}$/;
 export const MAX_OPTIONS = 20;
-export const LIMITS = Object.freeze({ label: 80, hint: 200, option: 40, link: 500 });
+export const LIMITS = Object.freeze({ label: 80, hint: 200, option: 40, link: 500, linkName: 60 });
+// HelloEvents' own Code of Conduct, which the Code of Conduct question always
+// links, and how many of the event's own rules (a con's code of conduct, the
+// venue's rules) it can link besides: { label, url } each, label '' to show
+// the address's host instead.
+export const CONDUCT_PAGE = '/conduct';
+export const MAX_CONDUCT_LINKS = 3;
 const VALUE_MAX = { text: 200, paragraph: 1000, url: 300, badgeName: 40, handlers: 100 };
 export const MAX_DONATION = 100000;
 export const ACCOUNT_LIMITS = Object.freeze({ legalName: 100, emergencyName: 100 });
@@ -123,6 +130,55 @@ export function httpsAddress(input, maximumLength = LIMITS.link) {
   return { ok: true, url: raw };
 }
 
+// The event's own rules the Code of Conduct question links besides
+// HelloEvents' own: [{ label, url }], blank ones left out, or null when one
+// is not an https:// address, its name is too long, or there are too many.
+// A question saved before these could be named had one address (link),
+// read as one unnamed rule.
+function readConductLinks(each) {
+  let input = each.links;
+  if (input === undefined || input === null) {
+    input = [{ url: each.link }];
+  }
+  if (!Array.isArray(input)) {
+    return null;
+  }
+  const links = [];
+  for (const one of input) {
+    if (!one || typeof one !== 'object' || Array.isArray(one)) {
+      return null;
+    }
+    const address = httpsAddress(one.url);
+    const label = cleanLine(one.label, LIMITS.linkName);
+    if (!address.ok || label.length > LIMITS.linkName) {
+      return null;
+    }
+    if (address.url === null) {
+      continue;
+    }
+    if (!links.some((link) => link.url === address.url)) {
+      links.push({ label, url: address.url });
+    }
+  }
+  if (links.length > MAX_CONDUCT_LINKS) {
+    return null;
+  }
+  return links;
+}
+
+// What a Code of Conduct link reads as: its name, or else its address's
+// host ("lifc.sg").
+export function conductLinkName(link) {
+  if (link.label) {
+    return link.label;
+  }
+  try {
+    return new URL(link.url).hostname.replace(/^www\./, '');
+  } catch {
+    return link.url;
+  }
+}
+
 function presetOf(id) {
   return REGISTRATION_PRESETS.find((preset) => preset.id === id);
 }
@@ -183,7 +239,7 @@ function presetEntry(preset, each = {}) {
   if (FIXED_REQUIRED[preset.id] !== undefined) {
     required = FIXED_REQUIRED[preset.id];
   }
-  const entry = { id: preset.id, type: preset.type, label: null, hint: '', required, options: [], link: null, fullDate: false, tiers: null };
+  const entry = { id: preset.id, type: preset.type, label: null, hint: '', required, options: [], link: null, links: [], fullDate: false, tiers: null };
   if (preset.id === 'tshirt') {
     entry.options = [...DEFAULT_TSHIRT_SIZES];
   }
@@ -199,7 +255,8 @@ function presetEntry(preset, each = {}) {
 // 'registrationLabel' (one of the editor's own without a label, or too
 // long), 'registrationHint', 'registrationOptions' (a choice with fewer than
 // two options, or too many), 'registrationLink' (a link that is not
-// https://) or 'registrationTiers' (tiers that are not a list of tier ids).
+// https://, or for the Code of Conduct a name too long or too many links)
+// or 'registrationTiers' (tiers that are not a list of tier ids).
 // index is the question's place in the list sent, from 0.
 export function readRegistrationFields(input) {
   if (input === undefined || input === null) {
@@ -240,11 +297,11 @@ export function readRegistrationFields(input) {
         entry.options = options;
       }
       if (id === 'conduct') {
-        const link = httpsAddress(each.link);
-        if (!link.ok) {
+        const links = readConductLinks(each);
+        if (links === null) {
           return { ok: false, field: 'registrationLink', index };
         }
-        entry.link = link.url;
+        entry.links = links;
       }
       presets.set(id, entry);
       continue;
@@ -263,7 +320,7 @@ export function readRegistrationFields(input) {
     if (hint.length > LIMITS.hint) {
       return { ok: false, field: 'registrationHint', index };
     }
-    const entry = { id, type: each.type, label, hint, required: each.required === true, options: [], link: null, fullDate: false, tiers: tiers.tiers };
+    const entry = { id, type: each.type, label, hint, required: each.required === true, options: [], link: null, links: [], fullDate: false, tiers: tiers.tiers };
     if (each.type === 'choice') {
       const options = readOptions(each.options);
       if (options === null || options.length < 2) {

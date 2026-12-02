@@ -220,7 +220,7 @@ const EDITOR = [
   'paymentMethods', 'paymentLink', 'paymentInstructions', 'paymentQrUrl', 'paymentProblems',
   'lepakEnabled', 'lepakLimit', 'lepakLabel',
   ...listOf('contactFields', ['id', 'type', 'label']), 'contactRule',
-  'registrationEnabled', ...listOf('registrationFields', ['id', 'type', 'label', 'hint', 'required', 'options', 'link', 'fullDate', 'tiers']),
+  'registrationEnabled', ...listOf('registrationFields', ['id', 'type', 'label', 'hint', 'required', 'options', 'link', 'links', 'fullDate', 'tiers']),
 ];
 const COVER = ['coverImageUrl', 'hasCover', 'coverSourceId', 'coverCrop'];
 // The gallery (migrations/019): in the edit form, and on the event page.

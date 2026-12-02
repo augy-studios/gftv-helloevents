@@ -354,6 +354,7 @@ function registrationView(row) {
       required: field.required,
       options: field.options,
       link: field.link,
+      links: field.links,
       tiers: questionTierPlaces(row, field),
     })),
     currency: emptyToNull(row.currency),

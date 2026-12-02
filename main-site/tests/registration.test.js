@@ -198,6 +198,29 @@ test('answers are checked for their kind, and required ones are needed', () => {
 // Registering
 // ---------------------------------------------------------------------------
 
+test('the Code of Conduct always links HelloEvents\' own, and up to three of the event\'s own rules', () => {
+  const conductOf = (entry) => reg.readRegistrationFields([{ id: 'conduct', ...entry }]);
+  // A question saved with one address keeps it, as one unnamed rule.
+  assert.deepEqual(conductOf({ link: 'https://example.com/coc' }).fields[0].links, [{ label: '', url: 'https://example.com/coc' }]);
+  assert.deepEqual(conductOf({}).fields[0].links, [], 'none: only HelloEvents\' own');
+  // Named ones, blank rows and repeats left out.
+  const named = conductOf({ links: [
+    { label: ' LIFC rules ', url: 'https://lifc.sg/coc' },
+    { label: '', url: '' },
+    { label: 'Again', url: 'https://lifc.sg/coc' },
+    { label: '', url: 'https://www.venue.example.com/rules' },
+  ] });
+  assert.deepEqual(named.fields[0].links, [{ label: 'LIFC rules', url: 'https://lifc.sg/coc' }, { label: '', url: 'https://www.venue.example.com/rules' }]);
+  assert.equal(reg.conductLinkName(named.fields[0].links[0]), 'LIFC rules');
+  assert.equal(reg.conductLinkName(named.fields[0].links[1]), 'venue.example.com', 'unnamed: its host');
+  assert.equal(reg.CONDUCT_PAGE, '/conduct');
+  // Refused: not https://, a name too long, too many, not a list.
+  assert.equal(conductOf({ links: [{ url: 'http://lifc.sg' }] }).field, 'registrationLink');
+  assert.equal(conductOf({ links: [{ label: 'x'.repeat(61), url: 'https://lifc.sg' }] }).field, 'registrationLink');
+  assert.equal(conductOf({ links: ['a', 'b', 'c', 'd'].map((name) => ({ url: `https://${name}.example.com` })) }).field, 'registrationLink');
+  assert.equal(conductOf({ links: 'https://lifc.sg' }).field, 'registrationLink');
+});
+
 test('joining needs the answers and the account details the form requires; editors see them', async () => {
   const event = addEvent({ registration_fields: reg.readRegistrationFields([...FORM, { id: 'legalName' }, { id: 'dateOfBirth' }]).fields });
   const fox = await signedIn('fox');
@@ -206,6 +229,7 @@ test('joining needs the answers and the account details the form requires; edito
   const page = (await fox.call(detail, { query: { slug: 'mega-con' } })).json.event;
   assert.deepEqual(page.registration.fields.map((field) => field.id), ['legalName', 'dateOfBirth', 'badgeName', 'fursuiting', 'badgePhoto', 'tshirt', 'donation', 'conduct']);
   assert.equal(page.registration.fields.every((field) => field.tiers === null), true, 'no tiers: every question for everyone');
+  assert.deepEqual(page.registration.fields.at(-1).links, [{ label: '', url: 'https://example.com/coc' }], 'the event\'s own rules go to the form');
   assert.deepEqual(page.viewer.registration.accountMissing, ['legalName', 'dateOfBirth']);
   assert.equal(page.fursuitersAsked, false, 'the form asks it, not the plain tick box');
 

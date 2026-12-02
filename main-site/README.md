@@ -147,6 +147,13 @@ the functions with the service role key. No Supabase Auth, no request signing.
   shows the person's own, saved on their phone.
 - **Privacy page** at `/privacy` (`privacy.html`), in the same shape as the UwU apps' ones, for the
   Google Play listing.
+- **Code of Conduct** at `/conduct` (`conduct.html`, English only, like the privacy page): how
+  people behave at every event listed here, GFTV's own and other organisers', built on the
+  [GFTV Community Rules](https://policy.globalfurry.tv/rules) (cited as "CR 14" and so on) and the
+  other policy.globalfurry.tv Standards, plus rules for meeting in person (consent, photos,
+  fursuits, the venue), how to report (an organiser, a GFTV admin in Furryland, or email) and the
+  CR's warnings, bans and appeals. Linked in every page's footer and in the sign-up agreement. When
+  the Community Rules change, check this page and its date.
 - **Gallery and cover pictures** (migrations/019). Every event has a gallery on `/manage`: "Add
   pictures" (several at once) or a picture pasted anywhere in the open form (Ctrl+V, Cmd+V on a
   Mac; pasted into a text field along with text, the text is pasted instead) adds pictures, up to
@@ -477,7 +484,10 @@ the functions with the service role key. No Supabase Auth, no request signing.
   each ticked to ask it and marked required or not: badge name, NFC website URL on the con badge
   (https:// only), "Are you fursuiting?" (Yes or No), handler name(s), con badge photo, T-shirt
   size (the sizes can be changed), "I will be accompanying a minor", a donation (paid events
-  only) and the Code of Conduct (always required, with the editor's link). Three more come from
+  only) and the Code of Conduct (always required; it always links HelloEvents' own `/conduct`, and
+  the editor can add up to three of the event's own rules, each a link with an optional name, shown
+  by the link's host when unnamed; a form saved with the old single link reads it as one unnamed
+  rule). Three more come from
   the person's account rather than the form: legal name, date of birth and emergency contact.
   The editor adds up to ten questions of their own (short or long text, a website link, Yes or
   No, one from a list, a tick box with an optional link, or a photo), each with a label, a hint

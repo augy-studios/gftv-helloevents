@@ -1,8 +1,9 @@
 // The "Registration form" section of the edit form (migrations/024,
 // js/registration-fields.js holds the rules): switched on or off, the
 // ready-made questions (each ticked to ask it, and required or not; the
-// T-shirt sizes, the Code of Conduct's link and whether editors see a full
-// date of birth can be changed), and up to MAX_CUSTOM_QUESTIONS of the
+// T-shirt sizes, the event's own rules the Code of Conduct links besides
+// HelloEvents' own, and whether editors see a full date of birth can be
+// changed), and up to MAX_CUSTOM_QUESTIONS of the
 // editor's own, each a card with a label, a kind, a hint, required or not,
 // and for a list its options. A card still without a label is not sent, so
 // a new one is not refused while it is being named.
@@ -18,7 +19,7 @@
 import { t as translate } from '../assets/i18n/i18n.js';
 import { createElement } from './ui.js';
 import { iconNode } from './icons.js';
-import { REGISTRATION_PRESETS, ACCOUNT_PRESETS, CUSTOM_TYPES, MAX_CUSTOM_QUESTIONS, DEFAULT_TSHIRT_SIZES, LIMITS, defaultRegistrationFields, newQuestionId } from './registration-fields.js';
+import { REGISTRATION_PRESETS, ACCOUNT_PRESETS, CUSTOM_TYPES, MAX_CUSTOM_QUESTIONS, MAX_CONDUCT_LINKS, CONDUCT_PAGE, DEFAULT_TSHIRT_SIZES, LIMITS, defaultRegistrationFields, newQuestionId } from './registration-fields.js';
 
 const byId = (id) => document.getElementById(id);
 const customList = () => byId('registrationCustomList');
@@ -136,10 +137,26 @@ function presetRow(preset) {
     ]));
   }
   if (preset.id === 'conduct') {
-    extras.push(createElement('label', { class: 'field' }, [
-      createElement('span', { 'data-reg-text': 'manage.registration-conduct-link' }),
-      createElement('input', { type: 'url', inputmode: 'url', placeholder: 'https://', maxlength: String(LIMITS.link), 'data-reg-link': preset.id }),
-    ]));
+    const add = createElement('button', { type: 'button', class: 'btn btn-small btn-quiet reg-conduct-add' }, [iconNode('plus'), createElement('span', { 'data-reg-text': 'manage.registration-conduct-add' })]);
+    add.addEventListener('click', () => {
+      const list = byId('registrationConductLinks');
+      if (list.children.length >= MAX_CONDUCT_LINKS) {
+        return;
+      }
+      const linkRow = conductLinkRow({ label: '', url: '' });
+      list.append(linkRow);
+      relabelRegistration();
+      linkRow.querySelector('input').focus();
+    });
+    extras.push(
+      createElement('p', { class: 'field-hint' }, [
+        createElement('span', { 'data-reg-text': 'manage.registration-conduct-hint' }),
+        ' ',
+        createElement('a', { class: 'text-link', href: CONDUCT_PAGE, target: '_blank', rel: 'noopener', 'data-reg-text': 'manage.registration-conduct-page' }),
+      ]),
+      createElement('div', { class: 'reg-conduct-links', id: 'registrationConductLinks' }),
+      createElement('div', {}, [add]),
+    );
   }
   if (preset.id === 'donation') {
     extras.push(createElement('p', { class: 'field-hint', 'data-reg-text': 'manage.registration-donation-hint' }));
@@ -151,6 +168,33 @@ function presetRow(preset) {
     tierPicker(null),
   ]);
   return row;
+}
+
+// One of the event's own rules the Code of Conduct links: a name and an
+// address, and a way to remove it.
+function conductLinkRow(link) {
+  const name = createElement('input', { type: 'text', maxlength: String(LIMITS.linkName), 'data-conduct-name': '' });
+  name.value = link.label;
+  const address = createElement('input', { type: 'url', inputmode: 'url', placeholder: 'https://', maxlength: String(LIMITS.link), 'data-conduct-url': '' });
+  address.value = link.url;
+  const remove = createElement('button', { type: 'button', class: 'btn btn-small btn-quiet' }, [iconNode('trash'), createElement('span', { class: 'btn-label', text: translate('security.remove') })]);
+  const linkRow = createElement('div', { class: 'reg-conduct-link' }, [
+    createElement('label', { class: 'field' }, [createElement('span', { text: translate('manage.registration-conduct-name'), 'data-reg-text': 'manage.registration-conduct-name' }), name]),
+    createElement('label', { class: 'field' }, [createElement('span', { text: translate('manage.registration-conduct-url'), 'data-reg-text': 'manage.registration-conduct-url' }), address]),
+    remove,
+  ]);
+  remove.addEventListener('click', () => {
+    linkRow.remove();
+    syncConductAdd();
+    byId('registrationPresets').querySelector('.reg-conduct-add').focus();
+    announceChange();
+  });
+  return linkRow;
+}
+
+function syncConductAdd() {
+  const add = byId('registrationPresets').querySelector('.reg-conduct-add');
+  add.hidden = byId('registrationConductLinks').children.length >= MAX_CONDUCT_LINKS;
 }
 
 function syncPresetRow(row, tiersOn) {
@@ -283,13 +327,13 @@ export function setRegistration(values) {
       }
       options.value = sizes.join('\n');
     }
-    const link = row.querySelector('[data-reg-link]');
-    if (link) {
-      let address = '';
-      if (field && field.link) {
-        address = field.link;
+    if (preset.id === 'conduct') {
+      let links = [];
+      if (field && Array.isArray(field.links)) {
+        links = field.links;
       }
-      link.value = address;
+      byId('registrationConductLinks').replaceChildren(...links.map(conductLinkRow));
+      syncConductAdd();
     }
     const fullDate = row.querySelector('[data-reg-fulldate]');
     if (fullDate) {
@@ -337,9 +381,14 @@ export function readRegistration() {
     if (options) {
       entry.options = lines(options.value);
     }
-    const link = row.querySelector('[data-reg-link]');
-    if (link) {
-      entry.link = link.value.trim();
+    if (entry.id === 'conduct') {
+      entry.links = [];
+      for (const linkRow of byId('registrationConductLinks').children) {
+        const link = { label: linkRow.querySelector('[data-conduct-name]').value.trim(), url: linkRow.querySelector('[data-conduct-url]').value.trim() };
+        if (link.label !== '' || link.url !== '') {
+          entry.links.push(link);
+        }
+      }
     }
     const fullDate = row.querySelector('[data-reg-fulldate]');
     if (fullDate) {
@@ -387,6 +436,10 @@ export function relabelRegistration() {
   for (const node of byId('registrationSection').querySelectorAll('[data-reg-text]')) {
     node.textContent = translate(node.dataset.regText);
   }
+  for (const label of byId('registrationConductLinks').querySelectorAll('.btn-label')) {
+    label.textContent = translate('security.remove');
+  }
+  syncConductAdd();
   // Untitled tiers read "Tier 1" in the reader's language.
   for (const picker of byId('registrationSection').querySelectorAll('.reg-tiers')) {
     delete picker.dataset.drawnFor;

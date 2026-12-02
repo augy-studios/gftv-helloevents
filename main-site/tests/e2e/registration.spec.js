@@ -48,6 +48,18 @@ test('an editor sets up a registration form; a member registers, then changes an
   await card.locator('[data-key="hint"]').fill('Allergies, vegetarian, and so on.');
   await card.locator('[data-key="hint"]').blur();
   await expect(status(page)).toHaveText(SAVED);
+  // The Code of Conduct always links HelloEvents' own; the con's own rules
+  // go next to it, one named and one shown by its host.
+  const conduct = page.locator('[data-reg-preset="conduct"]');
+  await expect(conduct.getByRole('link', { name: "Read HelloEvents' Code of Conduct" })).toHaveAttribute('href', '/conduct');
+  await conduct.getByRole('button', { name: 'Add your own rules' }).click();
+  await conduct.locator('[data-conduct-name]').last().fill('Con rules');
+  await conduct.locator('[data-conduct-url]').last().fill('https://con.example.com/rules');
+  await conduct.getByRole('button', { name: 'Add your own rules' }).click();
+  await conduct.locator('[data-conduct-url]').last().fill('https://www.venue.example.com/house-rules');
+  await conduct.locator('[data-conduct-url]').last().blur();
+  await expect(status(page)).toHaveText(SAVED);
+  await conduct.screenshot({ path: 'tests/e2e/output/registration-conduct-editor.png' });
 
   // A member: the form, and their legal name still to fill in.
   await context.clearCookies();
@@ -76,6 +88,11 @@ test('an editor sets up a registration form; a member registers, then changes an
   const picture = await sharp({ create: { width: 400, height: 400, channels: 3, background: '#66cc88' } }).png().toBuffer();
   await form.locator('input[type="file"]').setInputFiles({ name: 'badge.png', mimeType: 'image/png', buffer: picture });
   await expect(form).toContainText('Photo added.');
+  const accept = form.locator('.reg-check', { has: page.locator('#rsvpReg-conduct') });
+  await expect(accept).toHaveText('I accept the Code of Conduct, Con rules and venue.example.com');
+  await accept.screenshot({ path: 'tests/e2e/output/registration-conduct-accept.png' });
+  const hrefs = await accept.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  expect(hrefs).toEqual(['/conduct', 'https://con.example.com/rules', 'https://www.venue.example.com/house-rules']);
   await page.locator('#rsvpReg-conduct').check();
   await page.locator('#rsvpBtn').click();
   await expect(page.locator('#rsvpStatus')).toBeVisible();

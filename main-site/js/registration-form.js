@@ -11,13 +11,54 @@
 // typed here: they come from the person's account, and the form shows them
 // with a way to the Profile tab to fill in what is missing.
 
-import { t as translate } from '../assets/i18n/i18n.js';
+import { t as translate, getLocale } from '../assets/i18n/i18n.js';
 import { post } from './api.js';
 import { createElement, errorText } from './ui.js';
 import { iconNode } from './icons.js';
 import { formatMoney } from './format.js';
 import { registrationPicture } from './picture-file.js';
-import { answerValue, readRegistrationAnswers, formQuestions } from './registration-fields.js';
+import { answerValue, readRegistrationAnswers, formQuestions, CONDUCT_PAGE, conductLinkName } from './registration-fields.js';
+
+// The Code of Conduct question's links: HelloEvents' own, then the event's
+// own rules, joined as the reader's language joins a list ("A, B and C").
+function conductLinks(field) {
+  const links = [{ name: translate('registration.preset.conduct-link'), url: CONDUCT_PAGE }];
+  if (Array.isArray(field.links)) {
+    for (const link of field.links) {
+      links.push({ name: conductLinkName(link), url: link.url });
+    }
+  }
+  const anchors = links.map((link) => createElement('a', { class: 'text-link', href: link.url, target: '_blank', rel: 'noopener noreferrer', text: link.name }));
+  if (anchors.length === 1) {
+    return anchors;
+  }
+  // English as this site writes it ("A, B and C").
+  let locale = getLocale();
+  if (locale === 'en') {
+    locale = 'en-GB';
+  }
+  let parts = null;
+  try {
+    parts = new Intl.ListFormat(locale, { type: 'conjunction' }).formatToParts(links.map((link, index) => String(index)));
+  } catch {
+    parts = null;
+  }
+  if (parts === null) {
+    const joined = [anchors[0]];
+    for (const anchor of anchors.slice(1)) {
+      joined.push(', ', anchor);
+    }
+    return joined;
+  }
+  let next = 0;
+  return parts.map((part) => {
+    if (part.type === 'element') {
+      next += 1;
+      return anchors[next - 1];
+    }
+    return part.value;
+  });
+}
 
 // A question's label: a ready-made one's own words, or the editor's.
 export function questionLabel(field) {
@@ -164,11 +205,7 @@ export function questionControl(field, value, ctx) {
     box.checked = value === true;
     let text = [createElement('span', { text: label })];
     if (field.type === 'agreement') {
-      let linkNode = translate('registration.preset.conduct-link');
-      if (field.link) {
-        linkNode = createElement('a', { class: 'text-link', href: field.link, target: '_blank', rel: 'noopener noreferrer', text: translate('registration.preset.conduct-link') });
-      }
-      text = [createElement('span', { text: translate('registration.conduct-accept') }), ' ', linkNode];
+      text = [createElement('span', { text: translate('registration.conduct-accept') }), ' ', ...conductLinks(field)];
     } else if (field.link) {
       text = [createElement('a', { class: 'text-link', href: field.link, target: '_blank', rel: 'noopener noreferrer', text: label })];
     }
