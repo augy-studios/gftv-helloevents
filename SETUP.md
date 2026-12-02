@@ -332,8 +332,9 @@ Vercel nor Supabase sends this site's email: it goes through
 [Resend](https://resend.com), whose free plan allows about 100 emails a day
 (3,000 a month) and one domain. Near the daily cap, the email buttons are
 greyed out with when they will work again, and the page points to another way;
-nobody is billed. Run
-`migrations/028_email_factor.sql` and `migrations/032_email_quota.sql` first.
+nobody is billed. Run `migrations/028_email_factor.sql`,
+`migrations/032_email_quota.sql` and `migrations/033_shared_email_quota.sql`
+first.
 
 1. Sign up at resend.com (free plan) and go to **Domains > Add domain**. Add
    the sending subdomain `noreply.globalfurry.tv`, so the main domain's mail
@@ -357,9 +358,12 @@ nobody is billed. Run
 `tickets@noreply.globalfurry.tv`). Give each project its own API key, made as
 in step 3, rather than sharing this one: then revoking one key, or one key
 leaking, touches only that project. Every key still draws on the same
-account-wide 100 emails a day. The site greys out its email buttons before
-that runs out, keeping the last 10 for password resets
-(`docs/email-verification.md`). On a paid plan, or with a different daily
+account-wide 100 emails a day, and every project keeps the count in one
+shared row, `gftv_email_quota` (migrations/033), so each sees the others'
+sends at once. The site greys out its email buttons before that runs out,
+keeping the last 10 for password resets (`docs/email-verification.md`).
+To add email to another GFTV project, paste `docs/email-verification.md`
+into it and ask Claude Code to retrofit it. On a paid plan, or with a different daily
 limit, set `EMAIL_DAILY_LIMIT` and `EMAIL_RESERVE` in Vercel.
 
 **Moving from `events.globalfurry.tv`.** Email used to be sent from
@@ -384,6 +388,7 @@ first):
 **Confirm my email**. Confirm, then turn on an authenticator; signing in again
 offers **Email** as a second step, and **Email me a code** sends one. The
 email's button works only in the browser that asked for it; on another device,
-type the code. After that first email, `gftvevents_email_quota` in Supabase has
-one row with `daily_used` filled in. If it is empty, see "Checks once it is
+type the code. After that first email, `gftv_email_quota` in Supabase has
+one row with `daily_used` filled in and `updated_by` set to
+`events.globalfurry.tv`. If it is empty, see "Checks once it is
 live" in `docs/email-verification.md`.

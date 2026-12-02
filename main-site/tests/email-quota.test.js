@@ -1,4 +1,4 @@
-// Resend's sending quota (migrations/032, api/_lib/email-quota.js,
+// Resend's sending quota (migrations/032 and 033, api/_lib/email-quota.js,
 // docs/email-verification.md): the quota state on its own, then end to end
 // through the routes against the in-memory database, with a recorder in
 // place of Resend that can answer with quota headers and 429s.
@@ -47,7 +47,7 @@ beforeEach(() => {
   delete process.env.EMAIL_RESERVE;
 });
 
-const quotaRow = () => db.table('gftvevents_email_quota')[0] ?? null;
+const quotaRow = () => db.table('gftv_email_quota')[0] ?? null;
 const today = () => new Date().toISOString().slice(0, 10);
 const nextMidnight = () => {
   const now = new Date();
@@ -58,8 +58,8 @@ const headers = (daily, monthly = 500) => ({ 'x-resend-daily-quota': String(dail
 const quotaError = (name) => ({ status: 429, body: { statusCode: 429, name, message: 'quota' }, headers: {} });
 
 function setUsed(dailyUsed, day = '2026-12-02', extra = {}) {
-  db.table('gftvevents_email_quota').length = 0;
-  db.table('gftvevents_email_quota').push({ id: 'resend', day, daily_used: dailyUsed, monthly_used: null, blocked_until: null, monthly_blocked: false, updated_at: new Date().toISOString(), ...extra });
+  db.table('gftv_email_quota').length = 0;
+  db.table('gftv_email_quota').push({ id: 'resend', day, daily_used: dailyUsed, monthly_used: null, blocked_until: null, monthly_blocked: false, updated_at: new Date().toISOString(), ...extra });
 }
 
 // A signed-up member, signed in, with a confirmed email.
@@ -124,6 +124,16 @@ test('each answer keeps whole-number quota headers, and ignores missing or odd o
   assert.equal(quotaRow().day, '2026-12-03');
   assert.equal(quotaRow().daily_used, 0);
   assert.equal(quotaRow().monthly_used, 812);
+});
+
+test('the row is shared: a lower figure seen by this site never lowers what another project wrote', async () => {
+  setUsed(60, '2026-12-02', { updated_by: 'tickets.globalfurry.tv' });
+  await recordSend({ ok: true, headers: new Headers(headers(55, 900)), errorName: null }, NOON);
+  assert.equal(quotaRow().daily_used, 60);
+  assert.equal(quotaRow().monthly_used, 900);
+  assert.equal(quotaRow().updated_by, 'events.globalfurry.tv');
+  await recordSend({ ok: true, headers: new Headers(headers(61, 901)), errorName: null }, NOON);
+  assert.equal(quotaRow().daily_used, 61);
 });
 
 test('daily_quota_exceeded rests every email until 00:00 UTC; rate_limit_exceeded rests nothing', async () => {

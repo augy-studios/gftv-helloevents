@@ -416,6 +416,30 @@ export function createFakeDb({ withoutLocale = false } = {}) {
       ledger.push({ account_id: p_account_id, source, amount: -p_miles, event_id: p_event_id, basis: null, created_at: now() });
       return 'ok';
     },
+    // The same rules as gftv_email_quota_record in migrations/033: the
+    // shared quota row, merged so a write never lowers the day's figure.
+    gftv_email_quota_record({ p_day, p_daily_used, p_monthly_used, p_blocked_until, p_monthly_blocked, p_sender }) {
+      const rows = table('gftv_email_quota');
+      const row = rows.find((r) => r.id === 'resend');
+      if (!row) {
+        rows.push({ id: 'resend', day: p_day, daily_used: p_daily_used ?? 0, monthly_used: p_monthly_used ?? null, blocked_until: p_blocked_until ?? null, monthly_blocked: p_monthly_blocked ?? false, updated_by: p_sender, updated_at: now() });
+        return null;
+      }
+      if (row.day === p_day) {
+        row.daily_used = Math.max(row.daily_used, p_daily_used ?? row.daily_used);
+      } else if (row.day < p_day) {
+        row.daily_used = p_daily_used ?? 0;
+      }
+      if (p_day > row.day) row.day = p_day;
+      if (p_monthly_used !== null && p_monthly_used !== undefined) row.monthly_used = p_monthly_used;
+      if (p_blocked_until) {
+        if (!row.blocked_until || new Date(p_blocked_until) > new Date(row.blocked_until)) row.blocked_until = p_blocked_until;
+      }
+      if (p_monthly_blocked !== null && p_monthly_blocked !== undefined) row.monthly_blocked = p_monthly_blocked;
+      row.updated_by = p_sender;
+      row.updated_at = now();
+      return null;
+    },
     gftvevents_rate_hit({ p_bucket, p_window_seconds }) {
       const t = table('gftvevents_rate_limits');
       let row = t.find((r) => r.bucket === p_bucket);

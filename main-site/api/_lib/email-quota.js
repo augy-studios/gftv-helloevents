@@ -1,13 +1,20 @@
-// Resend's sending quota (migrations/032, docs/email-verification.md): stop
-// offering email before the account runs out, instead of failing after.
+// Resend's sending quota (migrations/032 and 033, docs/email-verification.md
+// section 1.5): stop offering email before the account runs out, instead of
+// failing after.
 //
 // Resend has no endpoint that says how much is left. Each send's answer
 // carries x-resend-daily-quota (emails used today, free plan only) and
-// x-resend-monthly-quota (used this month), and once the account is over it
-// answers 429 with daily_quota_exceeded or monthly_quota_exceeded. The
-// daily quota is a UTC calendar day. The quota belongs to the whole Resend
-// account, so other GFTV projects sending through it use it too: what is
-// stored here is what HelloEvents' own last send was told.
+// x-resend-monthly-quota (used this month), and once the account is over
+// it answers 429 with daily_quota_exceeded or monthly_quota_exceeded. The
+// daily quota is a UTC calendar day.
+//
+// The quota belongs to the whole Resend account, which every GFTV project
+// shares, so every project keeps it in one shared row (gftv_email_quota,
+// id "resend", migrations/033), merged in the database by
+// gftv_email_quota_record: on the same UTC day the higher daily figure wins,
+// so a late write from one project never lowers what another has just seen.
+// This file is section 6.8 of docs/email-verification.md, with its imports
+// pointed at HelloEvents' own modules.
 //
 // Two kinds of email:
 //   ordinary  confirming an address, a sign-in code. Stops at
@@ -20,12 +27,14 @@
 // through to see whether the month has reset (the billing date is not known
 // here), and each further 429 waits another 24 hours.
 //
-// The quota state is one row, read before each send and written after it.
-// When it cannot be read, email is offered as before: the 429 still stops it.
+// When the row cannot be read or saved, email is offered as before: the
+// 429 still stops it.
 
 import { database, TABLES } from './supabase.js';
-import { optionalEnv } from './env.js';
+import { optionalEnv, siteHost } from './env.js';
 import { errorDetail } from './http.js';
+
+const RECORD_FUNCTION = 'gftv_email_quota_record';
 
 const ROW_ID = 'resend';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,7 +43,8 @@ const WHOLE_NUMBER = /^\d{1,9}$/;
 export const EMAIL_KINDS = Object.freeze({ ordinary: 'ordinary', reserved: 'reserved' });
 
 // Thrown by sendEmail when the quota is reached, before sending or from
-// Resend's 429. until: when email is expected back, as an ISO time.
+// Resend's 429.
+// until: when email is expected back, as an ISO time.
 export class EmailQuotaError extends Error {
   constructor(until) {
     super('email quota reached');
@@ -69,15 +79,18 @@ function nextUtcMidnight(now) {
 }
 
 async function readRow() {
-  const { data, error } = await database().from(TABLES.emailQuota).select('*').eq('id', ROW_ID).maybeSingle();
+  const { data, error } = await database()
+    .from(TABLES.emailQuota)
+    .select('id, day, daily_used, blocked_until')
+    .eq('id', ROW_ID)
+    .maybeSingle();
   if (error) {
     throw error;
   }
   return data;
 }
 
-// The emails used today by the row's figures: none when the row is from an
-// earlier UTC day.
+// Emails used today by the row: none when the row is from an earlier day.
 function usedToday(row, now) {
   if (!row || row.day !== utcDay(now) || !Number.isInteger(row.daily_used)) {
     return 0;
@@ -85,7 +98,6 @@ function usedToday(row, now) {
   return row.daily_used;
 }
 
-// { resting, until } for one kind of email, from a row as stored.
 function stateOf(row, kind, now) {
   if (row && row.blocked_until && new Date(row.blocked_until).getTime() > now) {
     return { resting: true, until: new Date(row.blocked_until).toISOString() };
@@ -100,7 +112,7 @@ function stateOf(row, kind, now) {
   return { resting: false, until: null };
 }
 
-// Whether this kind of email is resting now. Pages use it to grey out the
+// { resting, until } for one kind of email. Pages use it to grey out the
 // button; sendEmail uses it to refuse without calling Resend.
 export async function emailQuotaState(kind, now = Date.now()) {
   let row;
@@ -125,55 +137,35 @@ function headerCount(headers, name) {
   return Number(value.trim());
 }
 
-// After an answer from Resend: keeps the quota headers, and blocks email
+// After any answer from Resend: keeps the quota headers, and blocks email
 // after a quota 429. errorName: the "name" in Resend's error body, or null.
 // Returns the time email is blocked until when this answer blocked it.
 export async function recordSend({ ok, headers, errorName }, now = Date.now()) {
-  let row;
-  try {
-    row = await readRow();
-  } catch (cause) {
-    console.warn('[helloevents] email quota not read:', errorDetail(cause));
-    row = null;
-  }
-  const today = utcDay(now);
-  const next = {
-    id: ROW_ID,
-    day: today,
-    daily_used: usedToday(row, now),
-    monthly_used: null,
-    blocked_until: null,
-    monthly_blocked: false,
-    updated_at: new Date(now).toISOString(),
-  };
-  if (row) {
-    next.monthly_used = row.monthly_used;
-    next.blocked_until = row.blocked_until;
-    next.monthly_blocked = row.monthly_blocked === true;
-  }
-  const daily = headerCount(headers, 'x-resend-daily-quota');
-  if (daily !== null) {
-    next.daily_used = daily;
-  }
+  let daily = headerCount(headers, 'x-resend-daily-quota');
   const monthly = headerCount(headers, 'x-resend-monthly-quota');
-  if (monthly !== null) {
-    next.monthly_used = monthly;
-  }
   let blockedUntil = null;
+  let monthlyBlocked = null; // null: leave as it is
   if (errorName === 'daily_quota_exceeded') {
     blockedUntil = nextUtcMidnight(now);
-    next.daily_used = Math.max(next.daily_used, dailyLimit());
+    if (daily === null) {
+      daily = 0;
+    }
+    daily = Math.max(daily, dailyLimit());
   } else if (errorName === 'monthly_quota_exceeded') {
     blockedUntil = new Date(now + DAY_MS).toISOString();
-    next.monthly_blocked = true;
+    monthlyBlocked = true;
   } else if (ok) {
-    next.monthly_blocked = false;
-  }
-  if (blockedUntil !== null) {
-    next.blocked_until = blockedUntil;
+    monthlyBlocked = false;
   }
   try {
-    const { error } = await database().from(TABLES.emailQuota).upsert(next, { onConflict: 'id' });
+    const { error } = await database().rpc(RECORD_FUNCTION, {
+      p_day: utcDay(now),
+      p_daily_used: daily,
+      p_monthly_used: monthly,
+      p_blocked_until: blockedUntil,
+      p_monthly_blocked: monthlyBlocked,
+      p_sender: siteHost(),
+    });
     if (error) {
       throw error;
     }

@@ -124,7 +124,8 @@ the functions with the service role key. No Supabase Auth, no request signing.
   forwarded link or a mail scanner does nothing; opening it only shows a page that then posts it.
   A staff member's confirmation stops holding if their gftv.asia email changes. Sent through
   Resend's free plan (`RESEND_API_KEY`, `EMAIL_FROM`), about 100 a day. The site keeps what Resend
-  says about the quota (migrations/032, `api/_lib/email-quota.js`): at 90 used, confirming an
+  says about the quota in one row shared with every GFTV project (migrations/032 and 033,
+  `api/_lib/email-quota.js`): at 90 used, confirming an
   address and sign-in codes are greyed out until 00:00 UTC, keeping the last 10 for password resets
   (`EMAIL_DAILY_LIMIT`, `EMAIL_RESERVE`; docs/email-verification.md).
 - **Check-in** (migrations/027, `/checkin?id=`, `api/manage/checkin.js`). Someone going sees their
@@ -696,7 +697,12 @@ The Telegram bot (made with @BotFather) and Cloudflare Turnstile have their own 
    form and the check-in page read its columns and tables, and it adds the HelloMiles that 2FA
    methods and ID checks people already have earn. Run `031_hellomiles_rates.sql` before
    deploying the per-event HelloMiles rates: the event pages, checkout, payments and the edit form
-   read its columns. It sets every event to earn 5 per S$1.
+   read its columns. It sets every event to earn 5 per S$1. Run `033_shared_email_quota.sql`
+   before deploying the shared email quota: `api/_lib/email-quota.js` then reads and writes
+   `gftv_email_quota` through `gftv_email_quota_record`, and until the migration has run the quota
+   is not read (email is offered as before; Resend's 429 still stops it). It carries over what
+   `gftvevents_email_quota` last saw; once the deploy is live, drop that table (the commented
+   line at the end of 033).
    A migration is never edited after it has run; changes go in a new numbered file. 002 also
    creates the `gftvevents_covers` Storage bucket.
 2. **Environment variables.** In Vercel, set every name in `.env.example` (Production, and Preview

@@ -35,7 +35,7 @@ Web Push.
 | [`main-site/`](main-site/) | The site, and the Vercel project's root directory: pages, `js/`, `api/`, `assets/`, tests. |
 | [`migrations/`](migrations/) | The Supabase SQL, run in number order, once each. |
 | [`tools/`](tools/) | Local scripts only, never deployed: the icons, emoji data and manifest screenshots. |
-| [`docs/`](docs/) | Portable specs shared between GFTV sites: the theme, the official banner, the update bar, page tours, i18n and others. |
+| [`docs/`](docs/) | Portable specs shared between GFTV sites: the theme, the official banner, the update bar, page tours, i18n, email verification and others. |
 | [`SETUP.md`](SETUP.md) | Step by step: the Telegram bot, Turnstile, ID checks and email. |
 
 ## Getting started
