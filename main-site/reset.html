@@ -12,6 +12,7 @@
     <script src="/js/prepaint.js"></script>
 
     <link rel="preload" href="/assets/fonts/ProximaNova-Regular.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/css/liquid-glass.css">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/assets/fonts/emoji/emoji.css">
     <link rel="manifest" href="/manifest.json">
@@ -164,12 +165,19 @@
                 <button class="mode-btn mode-btn-wide" type="button" data-mode="time" aria-pressed="false"><span data-icon="clock"></span><span data-i18n="theme.mode.time">Time-based</span></button>
             </div>
             <p class="mode-note" id="modeNote" hidden></p>
+            <p class="modal-section-label" data-i18n="theme.graphics-label">Graphics</p>
+            <div class="mode-toggle" role="group" aria-label="Graphics" data-i18n-attr="aria-label:theme.graphics-label">
+                <button class="mode-btn" type="button" data-glass-quality="high" aria-pressed="true"><span data-i18n="theme.graphics.high">High</span></button>
+                <button class="mode-btn" type="button" data-glass-quality="low" aria-pressed="false"><span data-i18n="theme.graphics.low">Low</span></button>
+            </div>
+            <p class="mode-note" data-i18n="theme.graphics-note">High is liquid glass. Low is plain frosted glass, for a slower device.</p>
             <p class="modal-section-label" data-i18n="theme.color-label">Colour theme</p>
             <div class="swatch-grid" id="swatchGrid"></div>
         </div>
     </div>
 
     <script type="module" src="/js/pages/reset.js"></script>
+    <script type="module" src="/js/glass.js"></script>
 </body>
 
 </html>

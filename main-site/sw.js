@@ -16,7 +16,7 @@
 // event's link-preview tags, api/events/page.js; only apps reading the link
 // need those, and they have no service worker.)
 
-const VERSION = '2026-12-02.1';
+const VERSION = '2026-12-23.1';
 const PREFIX = 'gftv-helloevents-';
 const CACHE = PREFIX + VERSION;
 
@@ -32,6 +32,7 @@ const PRECACHE = [
   '/checkin',
   '/helloid',
   '/404.html',
+  '/css/liquid-glass.css',
   '/style.css',
   '/manifest.json',
   '/favicon.ico',
@@ -52,6 +53,8 @@ const PRECACHE = [
   '/js/official-bar.js',
   '/js/analytics.js',
   '/js/app.js',
+  '/js/glass.js',
+  '/js/glass-page.js',
   '/js/theme.js',
   '/js/icons.js',
   '/js/ui.js',

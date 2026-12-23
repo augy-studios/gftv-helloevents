@@ -85,6 +85,7 @@ export default [
       'js/prepaint.js',
       'js/icons.js',
       'js/codes.js',
+      'js/glass-page.js',
       'js/vendor/',
       'assets/i18n/',
       'tests/',

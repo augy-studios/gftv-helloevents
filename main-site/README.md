@@ -6,6 +6,16 @@ Static HTML, CSS and vanilla JavaScript with no build step, plus Node.js serverl
 `api/` on Vercel. Data lives in Supabase (the same project as `gftvhello_users`), reached only from
 the functions with the service role key. No Supabase Auth, no request signing.
 
+## Liquid glass
+
+The header, the editor's tab bar and save pill, the toast and the dialogs are
+liquid glass, to [`docs/liquid-glass-spec.md`](../docs/liquid-glass-spec.md):
+they bend the page behind them in Chromium, and are frosted with lit edges
+elsewhere. Cards are content, so they stay plain. `js/glass-page.js` and
+`css/liquid-glass.css` are copied from the spec unchanged; `js/glass.js` says
+what is glass here. The theme window has the Graphics setting: Low brings back
+plain frosted glass.
+
 ## How it fits together
 
 - **Two kinds of account**, both rows in `gftvevents_accounts` (migrations/002):
